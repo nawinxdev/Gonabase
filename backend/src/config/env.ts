@@ -12,12 +12,12 @@ const booleanFromString = z
 
 const envSchema = z.object({
   NODE_ENV: z.enum(["development", "test", "production"]).default("development"),
-  PORT: z.coerce.number().int().positive().default(3000),
-  APP_URL: z.string().url().default("http://localhost:3000"),
-  CLIENT_URL: z.string().url().default("http://localhost:5173"),
+  PORT: z.coerce.number().int().positive().default(5000),
+  APP_URL: z.string().url().default("http://localhost:5000"),
+  CLIENT_URL: z.string().url().default("http://localhost:3000"),
   ALLOWED_ORIGINS: z
     .string()
-    .default("http://localhost:5173,http://localhost:3000")
+    .default("http://localhost:3000,http://localhost:5000")
     .transform((s) =>
       s
         .split(",")
