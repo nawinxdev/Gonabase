@@ -2,6 +2,7 @@ import { Router, RequestHandler } from "express";
 import { AuthController } from "../controllers/auth.controller.js";
 import { validate } from "../middleware/validate.middleware.js";
 import { authLimiter, refreshLimiter } from "../middleware/rate-limit.middleware.js";
+import { requireCsrfHeader } from "../middleware/csrf.middleware.js";
 import {
   forgotPasswordSchema,
   loginSchema,
@@ -32,8 +33,8 @@ export function createAuthRouter(
     authController.resendVerification,
   );
   router.post("/login", authLimiter, validate(loginSchema), authController.login);
-  router.post("/refresh", refreshLimiter, authController.refresh);
-  router.post("/logout", optionalAuthenticate, authController.logout);
+  router.post("/refresh", refreshLimiter, requireCsrfHeader, authController.refresh);
+  router.post("/logout", requireCsrfHeader, optionalAuthenticate, authController.logout);
   router.post("/logout-all", authenticate, authController.logoutAll);
   router.post(
     "/forgot-password",

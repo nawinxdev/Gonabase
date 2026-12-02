@@ -190,6 +190,10 @@ export class InMemoryRefreshTokenRepository implements IRefreshTokenRepository {
     return null;
   }
 
+  async findByTokenHashForUpdate(tokenHash: string): Promise<RefreshTokenEntity | null> {
+    return this.findByTokenHash(tokenHash);
+  }
+
   async markRotated(tokenId: string, replacedByTokenId: string): Promise<void> {
     const token = this.tokens.get(tokenId);
     if (!token) return;

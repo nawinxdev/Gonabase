@@ -1,14 +1,14 @@
 import { z } from "zod";
 
 const emailField = z
-  .string({ required_error: "Email is required" })
+  .string({ error: "Email is required" })
   .trim()
   .toLowerCase()
   .email("Please provide a valid email address")
   .max(255, "Email must be at most 255 characters");
 
 const strongPasswordField = z
-  .string({ required_error: "Password is required" })
+  .string({ error: "Password is required" })
   .min(10, "Password must be at least 10 characters long")
   .max(128, "Password must be at most 128 characters long")
   .regex(/[a-z]/, "Password must contain at least one lowercase letter")
@@ -33,7 +33,7 @@ export const loginSchema = z.object({
   body: z.object({
     email: emailField,
     password: z
-      .string({ required_error: "Password is required" })
+      .string({ error: "Password is required" })
       .min(1, "Password is required")
       .max(128, "Password is too long"),
   }),
@@ -42,7 +42,7 @@ export const loginSchema = z.object({
 export const verifyEmailSchema = z.object({
   body: z.object({
     token: z
-      .string({ required_error: "Verification token is required" })
+      .string({ error: "Verification token is required" })
       .trim()
       .min(1, "Verification token is required"),
   }),
@@ -63,7 +63,7 @@ export const forgotPasswordSchema = z.object({
 export const resetPasswordSchema = z.object({
   body: z.object({
     token: z
-      .string({ required_error: "Reset token is required" })
+      .string({ error: "Reset token is required" })
       .trim()
       .min(1, "Reset token is required"),
     password: strongPasswordField,

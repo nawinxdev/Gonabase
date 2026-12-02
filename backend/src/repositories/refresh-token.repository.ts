@@ -11,6 +11,10 @@ export interface CreateRefreshTokenParams {
 export interface IRefreshTokenRepository {
   create(params: CreateRefreshTokenParams, tx?: Queryable): Promise<RefreshTokenEntity>;
   findByTokenHash(tokenHash: string, tx?: Queryable): Promise<RefreshTokenEntity | null>;
+  findByTokenHashForUpdate(
+    tokenHash: string,
+    tx?: Queryable,
+  ): Promise<RefreshTokenEntity | null>;
   markRotated(tokenId: string, replacedByTokenId: string, tx?: Queryable): Promise<void>;
   revokeAllForSession(sessionId: string, tx?: Queryable): Promise<number>;
   revokeAllForUser(userId: string, tx?: Queryable): Promise<number>;
@@ -45,6 +49,23 @@ export class RefreshTokenRepository implements IRefreshTokenRepository {
       SELECT id, session_id, user_id, token_hash, replaced_by_token_id, expires_at, revoked_at, created_at
       FROM refresh_tokens
       WHERE token_hash = $1
+      `,
+      [tokenHash],
+    );
+    return rows[0] ?? null;
+  }
+
+  async findByTokenHashForUpdate(
+    tokenHash: string,
+    tx?: Queryable,
+  ): Promise<RefreshTokenEntity | null> {
+    const runner = tx ?? this.db;
+    const { rows } = await runner.query<RefreshTokenEntity>(
+      `
+      SELECT id, session_id, user_id, token_hash, replaced_by_token_id, expires_at, revoked_at, created_at
+      FROM refresh_tokens
+      WHERE token_hash = $1
+      FOR UPDATE
       `,
       [tokenHash],
     );

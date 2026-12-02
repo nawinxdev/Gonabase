@@ -145,6 +145,7 @@ describe("GoNaBase Auth API Integration", () => {
     // Rotate refresh token
     const refreshRes = await request(app)
       .post("/api/v1/auth/refresh")
+      .set("X-Requested-With", "GoNaBase")
       .set("Cookie", [initialCookie]);
     expect(refreshRes.status).toBe(200);
     const rotatedCookie = extractCookie(
@@ -157,6 +158,7 @@ describe("GoNaBase Auth API Integration", () => {
     // Replay the old (revoked) refresh token -> triggers reuse detection
     const replayRes = await request(app)
       .post("/api/v1/auth/refresh")
+      .set("X-Requested-With", "GoNaBase")
       .set("Cookie", [initialCookie]);
     expect(replayRes.status).toBe(401);
     expect(replayRes.body.code).toBe("REFRESH_TOKEN_REUSE");
@@ -164,6 +166,7 @@ describe("GoNaBase Auth API Integration", () => {
     // The legitimate rotated token and access token are now revoked too
     const afterReplayRefresh = await request(app)
       .post("/api/v1/auth/refresh")
+      .set("X-Requested-With", "GoNaBase")
       .set("Cookie", [rotatedCookie]);
     expect(afterReplayRefresh.status).toBe(401);
 
@@ -216,6 +219,7 @@ describe("GoNaBase Auth API Integration", () => {
     )!;
     const logoutRes = await request(app)
       .post("/api/v1/auth/logout")
+      .set("X-Requested-With", "GoNaBase")
       .set("Cookie", [cookie1]);
     expect(logoutRes.status).toBe(200);
 
@@ -274,5 +278,17 @@ describe("GoNaBase Auth API Integration", () => {
       .post("/api/v1/auth/login")
       .send({ email: validUser.email, password: newPassword });
     expect(newLogin.status).toBe(200);
+  });
+
+  it("enforces CSRF header on /refresh and /logout and returns 403 for disallowed CORS origins", async () => {
+    const missingCsrf = await request(app).post("/api/v1/auth/refresh");
+    expect(missingCsrf.status).toBe(403);
+    expect(missingCsrf.body.code).toBe("CSRF_FAILED");
+
+    const badCors = await request(app)
+      .get("/health")
+      .set("Origin", "https://evil.example.com");
+    expect(badCors.status).toBe(403);
+    expect(badCors.body.code).toBe("CORS_FORBIDDEN");
   });
 });

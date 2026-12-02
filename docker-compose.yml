@@ -8,7 +8,7 @@ services:
       POSTGRES_PASSWORD: gonabase_dev_password
       POSTGRES_DB: gonabase
     ports:
-      - "5432:5432"
+      - "127.0.0.1:5432:5432"
     volumes:
       - gonabase_pgdata:/var/lib/postgresql/data
     healthcheck:
@@ -16,6 +16,18 @@ services:
       interval: 5s
       timeout: 5s
       retries: 5
+
+  adminer:
+    image: adminer
+    container_name: gonabase-adminer
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      ADMINER_DEFAULT_SERVER: postgres
+    ports:
+      - "127.0.0.1:8080:8080"
 
 volumes:
   gonabase_pgdata:

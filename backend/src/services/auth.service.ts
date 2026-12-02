@@ -19,6 +19,7 @@ import {
 import {
   ConflictError,
   ForbiddenError,
+  TooManyRequestsError,
   UnauthorizedError,
   ValidationError,
 } from "../utils/errors.js";
@@ -56,9 +57,46 @@ export interface RefreshResult {
 
 const MS_PER_HOUR = 60 * 60 * 1000;
 const MS_PER_DAY = 24 * MS_PER_HOUR;
+const MAX_FAILED_LOGIN_ATTEMPTS = 10;
+const ACCOUNT_LOCKOUT_MS = 15 * 60 * 1000;
+
+interface FailedLoginState {
+  count: number;
+  lockedUntil: number | null;
+}
 
 export class AuthService {
+  private readonly failedLogins = new Map<string, FailedLoginState>();
+
   constructor(private readonly deps: AuthServiceDeps) {}
+
+  private assertNotLocked(normalizedEmail: string): void {
+    const state = this.failedLogins.get(normalizedEmail);
+    if (!state || !state.lockedUntil) return;
+    if (state.lockedUntil > Date.now()) {
+      throw new TooManyRequestsError(
+        "Account temporarily locked due to too many failed login attempts. Try again in 15 minutes.",
+      );
+    }
+    this.failedLogins.delete(normalizedEmail);
+  }
+
+  private recordFailedLogin(normalizedEmail: string): void {
+    const prev = this.failedLogins.get(normalizedEmail) ?? {
+      count: 0,
+      lockedUntil: null,
+    };
+    const nextCount = prev.count + 1;
+    this.failedLogins.set(normalizedEmail, {
+      count: nextCount,
+      lockedUntil:
+        nextCount >= MAX_FAILED_LOGIN_ATTEMPTS ? Date.now() + ACCOUNT_LOCKOUT_MS : null,
+    });
+  }
+
+  private clearFailedLogins(normalizedEmail: string): void {
+    this.failedLogins.delete(normalizedEmail);
+  }
 
   async register(input: RegisterInput): Promise<{ user: PublicUser }> {
     const normalizedEmail = input.email.trim().toLowerCase();
@@ -176,19 +214,25 @@ export class AuthService {
 
   async login(input: LoginInput, meta: RequestMeta): Promise<LoginResult> {
     const normalizedEmail = input.email.trim().toLowerCase();
+    this.assertNotLocked(normalizedEmail);
+
     const user = await this.deps.userRepository.findByEmail(normalizedEmail);
 
     if (!user) {
       // Mitigate timing-based email enumeration
       const dummyHash = await getDummyPasswordHash();
       await verifyPassword(dummyHash, input.password);
+      this.recordFailedLogin(normalizedEmail);
       throw new UnauthorizedError("Invalid email or password", "INVALID_CREDENTIALS");
     }
 
     const isPasswordValid = await verifyPassword(user.password_hash, input.password);
     if (!isPasswordValid) {
+      this.recordFailedLogin(normalizedEmail);
       throw new UnauthorizedError("Invalid email or password", "INVALID_CREDENTIALS");
     }
+
+    this.clearFailedLogins(normalizedEmail);
 
     if (!user.email_verified) {
       throw new ForbiddenError(
@@ -242,59 +286,58 @@ export class AuthService {
 
   async refresh(rawRefreshToken: string): Promise<RefreshResult> {
     const tokenHash = this.deps.tokenService.hashOpaqueToken(rawRefreshToken);
-    const existingToken =
-      await this.deps.refreshTokenRepository.findByTokenHash(tokenHash);
 
-    if (!existingToken) {
-      throw new UnauthorizedError("Invalid refresh token", "INVALID_REFRESH_TOKEN");
-    }
+    const outcome = await this.deps.withTransaction(async (tx) => {
+      // Row-level lock prevents concurrent refresh race conditions (TOCTOU)
+      const existingToken =
+        await this.deps.refreshTokenRepository.findByTokenHashForUpdate(tokenHash, tx);
 
-    // Reuse detection: a previously revoked/rotated token was presented again
-    if (existingToken.revoked_at !== null) {
-      logger.warn(
-        {
-          userId: existingToken.user_id,
-          sessionId: existingToken.session_id,
-          tokenId: existingToken.id,
-        },
-        "Refresh token reuse detected — revoking entire session",
-      );
+      if (!existingToken) {
+        return { status: "invalid" as const };
+      }
 
-      await this.deps.withTransaction(async (tx) => {
+      // Reuse detection: a previously revoked/rotated token was presented again
+      if (existingToken.revoked_at !== null) {
+        logger.warn(
+          {
+            userId: existingToken.user_id,
+            sessionId: existingToken.session_id,
+            tokenId: existingToken.id,
+          },
+          "Refresh token reuse detected — revoking entire session",
+        );
+
         await this.deps.refreshTokenRepository.revokeAllForSession(
           existingToken.session_id,
           tx,
         );
         await this.deps.sessionRepository.revokeById(existingToken.session_id, tx);
-      });
 
-      throw new UnauthorizedError(
-        "Refresh token reuse detected. Session has been revoked.",
-        "REFRESH_TOKEN_REUSE",
+        // Return instead of throwing inside withTransaction so the revocation COMMITS!
+        return { status: "reuse" as const };
+      }
+
+      if (existingToken.expires_at.getTime() <= Date.now()) {
+        return { status: "expired" as const };
+      }
+
+      const session = await this.deps.sessionRepository.findActiveById(
+        existingToken.session_id,
+        tx,
       );
-    }
+      if (!session) {
+        return { status: "session_revoked" as const };
+      }
 
-    if (existingToken.expires_at.getTime() <= Date.now()) {
-      throw new UnauthorizedError("Refresh token expired", "REFRESH_TOKEN_EXPIRED");
-    }
+      const user = await this.deps.userRepository.findById(existingToken.user_id, tx);
+      if (!user) {
+        return { status: "invalid" as const };
+      }
 
-    const session = await this.deps.sessionRepository.findActiveById(
-      existingToken.session_id,
-    );
-    if (!session) {
-      throw new UnauthorizedError("Session is no longer active", "SESSION_REVOKED");
-    }
+      const newExpiresAt = new Date(Date.now() + env.REFRESH_TOKEN_TTL_DAYS * MS_PER_DAY);
+      const { rawToken: nextRefreshToken, tokenHash: nextTokenHash } =
+        this.deps.tokenService.generateOpaqueToken();
 
-    const user = await this.deps.userRepository.findById(existingToken.user_id);
-    if (!user) {
-      throw new UnauthorizedError("Account not found", "INVALID_REFRESH_TOKEN");
-    }
-
-    const newExpiresAt = new Date(Date.now() + env.REFRESH_TOKEN_TTL_DAYS * MS_PER_DAY);
-    const { rawToken: nextRefreshToken, tokenHash: nextTokenHash } =
-      this.deps.tokenService.generateOpaqueToken();
-
-    await this.deps.withTransaction(async (tx) => {
       const nextRecord = await this.deps.refreshTokenRepository.create(
         {
           sessionId: session.id,
@@ -312,20 +355,41 @@ export class AuthService {
       );
 
       await this.deps.sessionRepository.touchLastUsed(session.id, newExpiresAt, tx);
+
+      const accessToken = this.deps.tokenService.signAccessToken({
+        sub: user.id,
+        sid: session.id,
+        email: user.email,
+        emailVerified: user.email_verified,
+      });
+
+      return {
+        status: "ok" as const,
+        result: {
+          accessToken,
+          refreshToken: nextRefreshToken,
+          sessionId: session.id,
+        },
+      };
     });
 
-    const accessToken = this.deps.tokenService.signAccessToken({
-      sub: user.id,
-      sid: session.id,
-      email: user.email,
-      emailVerified: user.email_verified,
-    });
+    if (outcome.status === "reuse") {
+      throw new UnauthorizedError(
+        "Refresh token reuse detected. Session has been revoked.",
+        "REFRESH_TOKEN_REUSE",
+      );
+    }
+    if (outcome.status === "expired") {
+      throw new UnauthorizedError("Refresh token expired", "REFRESH_TOKEN_EXPIRED");
+    }
+    if (outcome.status === "session_revoked") {
+      throw new UnauthorizedError("Session is no longer active", "SESSION_REVOKED");
+    }
+    if (outcome.status === "invalid") {
+      throw new UnauthorizedError("Invalid refresh token", "INVALID_REFRESH_TOKEN");
+    }
 
-    return {
-      accessToken,
-      refreshToken: nextRefreshToken,
-      sessionId: session.id,
-    };
+    return outcome.result;
   }
 
   async logout(rawRefreshToken?: string, sessionId?: string): Promise<void> {

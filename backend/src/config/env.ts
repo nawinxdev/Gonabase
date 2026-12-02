@@ -27,6 +27,7 @@ const envSchema = z.object({
   LOG_LEVEL: z
     .enum(["fatal", "error", "warn", "info", "debug", "trace", "silent"])
     .default("info"),
+  TRUST_PROXY: z.coerce.number().int().min(0).max(5).default(0),
 
   DATABASE_URL: z
     .string()
@@ -71,6 +72,10 @@ function loadEnv(): Env {
     parsed.data.JWT_ACCESS_SECRET.includes("dev-only")
   ) {
     throw new Error("JWT_ACCESS_SECRET must be explicitly set in production");
+  }
+
+  if (parsed.data.NODE_ENV === "production" && !parsed.data.SMTP_HOST) {
+    throw new Error("SMTP_HOST must be configured in production to avoid logging tokens");
   }
 
   return parsed.data;

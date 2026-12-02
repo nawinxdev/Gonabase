@@ -9,12 +9,12 @@ import { createApiRouter } from "./routes/index.js";
 import { apiLimiter } from "./middleware/rate-limit.middleware.js";
 import { requestLogger } from "./middleware/request-logger.middleware.js";
 import { errorHandler } from "./middleware/error-handler.middleware.js";
-import { NotFoundError } from "./utils/errors.js";
+import { ForbiddenError, NotFoundError } from "./utils/errors.js";
 
 export function createApp(container: AppContainer = createContainer()): Express {
   const app = express();
 
-  app.set("trust proxy", 1);
+  app.set("trust proxy", env.TRUST_PROXY);
 
   // Security headers, CORS with credentials for HttpOnly refresh cookie, compression
   app.use(helmet());
@@ -30,9 +30,10 @@ export function createApp(container: AppContainer = createContainer()): Express 
           callback(null, true);
           return;
         }
-        callback(new Error(`Origin ${origin} not allowed by CORS`));
+        callback(new ForbiddenError(`Origin ${origin} not allowed by CORS`, "CORS_FORBIDDEN"));
       },
       credentials: true,
+      allowedHeaders: ["Content-Type", "Authorization", "X-Requested-With"],
     }),
   );
   app.use(compression());
