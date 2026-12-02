@@ -1,0 +1,246 @@
+import axios, { AxiosError, InternalAxiosRequestConfig } from "axios"
+import type {
+  ApiErrorResponse,
+  ApiSuccessResponse,
+  FieldError,
+  LoginResponseData,
+  PublicSession,
+  PublicUser,
+  RefreshResponseData,
+} from "@/types/auth"
+
+const API_BASE_URL =
+  process.env.NEXT_PUBLIC_API_URL?.replace(/\/$/, "") || "http://localhost:5000"
+
+export class ApiClientError extends Error {
+  public readonly statusCode: number
+  public readonly code: string
+  public readonly errors: FieldError[]
+
+  constructor(
+    message: string,
+    statusCode: number,
+    code = "API_ERROR",
+    errors: FieldError[] = [],
+  ) {
+    super(message)
+    this.name = "ApiClientError"
+    this.statusCode = statusCode
+    this.code = code
+    this.errors = errors
+  }
+}
+
+interface RetryableRequestConfig extends InternalAxiosRequestConfig {
+  _retry?: boolean
+  _skipAuthRefresh?: boolean
+}
+
+// Store short-lived access JWT strictly in memory (never localStorage)
+let accessToken: string | null = null
+let activeRefreshPromise: Promise<RefreshResponseData | null> | null = null
+let onSessionExpiredCallback: (() => void) | null = null
+
+export function setAccessToken(token: string | null): void {
+  accessToken = token
+}
+
+export function getAccessToken(): string | null {
+  return accessToken
+}
+
+export function registerSessionExpiredHandler(cb: () => void): () => void {
+  onSessionExpiredCallback = cb
+  return () => {
+    if (onSessionExpiredCallback === cb) {
+      onSessionExpiredCallback = null
+    }
+  }
+}
+
+export const apiClient = axios.create({
+  baseURL: API_BASE_URL,
+  withCredentials: true,
+  headers: {
+    Accept: "application/json",
+    "Content-Type": "application/json",
+  },
+})
+
+function normalizeAxiosError(error: unknown): ApiClientError {
+  if (error instanceof ApiClientError) {
+    return error
+  }
+
+  if (axios.isAxiosError(error)) {
+    const axiosErr = error as AxiosError<ApiErrorResponse>
+    if (!axiosErr.response) {
+      return new ApiClientError(
+        "Cannot reach the GoNaBase API. Confirm the backend is running on port 5000.",
+        0,
+        "NETWORK_ERROR",
+      )
+    }
+
+    const data = axiosErr.response.data
+    return new ApiClientError(
+      data?.message || `Request failed with status ${axiosErr.response.status}`,
+      axiosErr.response.status,
+      data?.code || "API_ERROR",
+      data?.errors ?? [],
+    )
+  }
+
+  return new ApiClientError("An unexpected error occurred.", 500, "UNKNOWN_ERROR")
+}
+
+export async function refreshAccessToken(): Promise<RefreshResponseData | null> {
+  if (activeRefreshPromise) {
+    return activeRefreshPromise
+  }
+
+  activeRefreshPromise = (async () => {
+    try {
+      const response = await apiClient.post<ApiSuccessResponse<RefreshResponseData>>(
+        "/api/v1/auth/refresh",
+        undefined,
+        { _skipAuthRefresh: true } as RetryableRequestConfig,
+      )
+      const data = response.data?.data
+      if (!data?.accessToken) {
+        setAccessToken(null)
+        return null
+      }
+      setAccessToken(data.accessToken)
+      return data
+    } catch {
+      setAccessToken(null)
+      return null
+    } finally {
+      activeRefreshPromise = null
+    }
+  })()
+
+  return activeRefreshPromise
+}
+
+apiClient.interceptors.request.use((config) => {
+  if (accessToken) {
+    config.headers.Authorization = `Bearer ${accessToken}`
+  }
+  return config
+})
+
+apiClient.interceptors.response.use(
+  (response) => response,
+  async (error: AxiosError<ApiErrorResponse>) => {
+    const originalConfig = error.config as RetryableRequestConfig | undefined
+
+    if (
+      error.response?.status === 401 &&
+      originalConfig &&
+      !originalConfig._retry &&
+      !originalConfig._skipAuthRefresh &&
+      !originalConfig.url?.includes("/api/v1/auth/login") &&
+      !originalConfig.url?.includes("/api/v1/auth/refresh")
+    ) {
+      originalConfig._retry = true
+      const refreshed = await refreshAccessToken()
+      if (refreshed) {
+        originalConfig.headers.Authorization = `Bearer ${refreshed.accessToken}`
+        return apiClient.request(originalConfig)
+      }
+      onSessionExpiredCallback?.()
+    }
+
+    return Promise.reject(normalizeAxiosError(error))
+  },
+)
+
+export const authApi = {
+  async register(payload: { email: string; password: string; name?: string }) {
+    const res = await apiClient.post<ApiSuccessResponse<{ user: PublicUser }>>(
+      "/api/v1/auth/register",
+      payload,
+    )
+    return res.data
+  },
+
+  async verifyEmail(token: string) {
+    const res = await apiClient.post<ApiSuccessResponse<{ user: PublicUser }>>(
+      "/api/v1/auth/verify-email",
+      { token },
+    )
+    return res.data
+  },
+
+  async resendVerification(email: string) {
+    const res = await apiClient.post<ApiSuccessResponse<null>>(
+      "/api/v1/auth/resend-verification",
+      { email },
+    )
+    return res.data
+  },
+
+  async login(payload: { email: string; password: string }) {
+    const res = await apiClient.post<ApiSuccessResponse<LoginResponseData>>(
+      "/api/v1/auth/login",
+      payload,
+      { _skipAuthRefresh: true } as RetryableRequestConfig,
+    )
+    return res.data
+  },
+
+  async logout() {
+    const res = await apiClient.post<ApiSuccessResponse<null>>(
+      "/api/v1/auth/logout",
+      undefined,
+      { _skipAuthRefresh: true } as RetryableRequestConfig,
+    )
+    return res.data
+  },
+
+  async logoutAll() {
+    const res = await apiClient.post<ApiSuccessResponse<{ revokedSessions: number }>>(
+      "/api/v1/auth/logout-all",
+    )
+    return res.data
+  },
+
+  async forgotPassword(email: string) {
+    const res = await apiClient.post<ApiSuccessResponse<null>>(
+      "/api/v1/auth/forgot-password",
+      { email },
+    )
+    return res.data
+  },
+
+  async resetPassword(payload: { token: string; password: string }) {
+    const res = await apiClient.post<ApiSuccessResponse<null>>(
+      "/api/v1/auth/reset-password",
+      payload,
+    )
+    return res.data
+  },
+
+  async getMe() {
+    const res = await apiClient.get<ApiSuccessResponse<{ user: PublicUser }>>(
+      "/api/v1/users/me",
+    )
+    return res.data
+  },
+
+  async listSessions() {
+    const res = await apiClient.get<ApiSuccessResponse<{ sessions: PublicSession[] }>>(
+      "/api/v1/sessions",
+    )
+    return res.data
+  },
+
+  async terminateSession(sessionId: string) {
+    const res = await apiClient.delete<ApiSuccessResponse<null>>(
+      `/api/v1/sessions/${encodeURIComponent(sessionId)}`,
+    )
+    return res.data
+  },
+}
