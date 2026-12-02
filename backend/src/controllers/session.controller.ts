@@ -4,7 +4,7 @@ import { ApiResponse } from "../utils/response.js";
 import { clearRefreshTokenCookie } from "../utils/cookies.js";
 
 export class SessionController {
-  constructor(private readonly sessionService: SessionService) {}
+  constructor(private readonly sessionService: SessionService) { }
 
   listSessions = async (
     req: Request,
@@ -12,6 +12,7 @@ export class SessionController {
     next: NextFunction,
   ): Promise<void> => {
     try {
+
       const sessions = await this.sessionService.listUserSessions(
         req.auth!.userId,
         req.auth!.sessionId,
