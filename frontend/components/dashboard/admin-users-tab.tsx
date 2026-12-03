@@ -102,6 +102,10 @@ export function AdminUsersTab({ enabled, currentAdminId }: AdminUsersTabProps) {
   const [debouncedSearch, setDebouncedSearch] = React.useState("")
   const [roleFilter, setRoleFilter] = React.useState<"all" | UserRole>("all")
   const [statusFilter, setStatusFilter] = React.useState<"all" | UserStatus>("all")
+  const [verifiedFilter, setVerifiedFilter] = React.useState<"all" | "true" | "false">(
+    "all",
+  )
+  const [mfaFilter, setMfaFilter] = React.useState<"all" | "true" | "false">("all")
   const [sort, setSort] = React.useState<"newest" | "oldest" | "email">("newest")
   const [page, setPage] = React.useState(1)
 
@@ -124,6 +128,9 @@ export function AdminUsersTab({ enabled, currentAdminId }: AdminUsersTabProps) {
     search: debouncedSearch || undefined,
     role: roleFilter === "all" ? undefined : roleFilter,
     status: statusFilter === "all" ? undefined : statusFilter,
+    verified:
+      verifiedFilter === "all" ? undefined : verifiedFilter === "true",
+    mfa: mfaFilter === "all" ? undefined : mfaFilter === "true",
     sort,
     page,
   })
@@ -268,7 +275,7 @@ export function AdminUsersTab({ enabled, currentAdminId }: AdminUsersTabProps) {
             </Button>
           </div>
 
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-[1fr_140px_150px_140px]">
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-[1fr_130px_135px_145px_135px_130px]">
             <InputGroup>
               <InputGroupAddon>
                 <SearchIcon />
@@ -315,6 +322,44 @@ export function AdminUsersTab({ enabled, currentAdminId }: AdminUsersTabProps) {
                   <SelectItem value="all">All statuses</SelectItem>
                   <SelectItem value="active">Active</SelectItem>
                   <SelectItem value="suspended">Suspended</SelectItem>
+                </SelectGroup>
+              </SelectContent>
+            </Select>
+
+            <Select
+              value={verifiedFilter}
+              onValueChange={(v) => {
+                setVerifiedFilter(v as "all" | "true" | "false")
+                setPage(1)
+              }}
+            >
+              <SelectTrigger className="w-full" aria-label="Filter by verification">
+                <SelectValue placeholder="Verification" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectGroup>
+                  <SelectItem value="all">All emails</SelectItem>
+                  <SelectItem value="true">Verified</SelectItem>
+                  <SelectItem value="false">Unverified</SelectItem>
+                </SelectGroup>
+              </SelectContent>
+            </Select>
+
+            <Select
+              value={mfaFilter}
+              onValueChange={(v) => {
+                setMfaFilter(v as "all" | "true" | "false")
+                setPage(1)
+              }}
+            >
+              <SelectTrigger className="w-full" aria-label="Filter by MFA">
+                <SelectValue placeholder="MFA" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectGroup>
+                  <SelectItem value="all">All MFA</SelectItem>
+                  <SelectItem value="true">MFA On</SelectItem>
+                  <SelectItem value="false">MFA Off</SelectItem>
                 </SelectGroup>
               </SelectContent>
             </Select>

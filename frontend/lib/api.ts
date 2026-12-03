@@ -391,6 +391,8 @@ export const authApi = {
     search?: string
     role?: UserRole
     status?: UserStatus
+    verified?: boolean
+    mfa?: boolean
     sort?: "newest" | "oldest" | "email"
     page: number
     limit: number

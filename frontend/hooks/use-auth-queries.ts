@@ -24,6 +24,8 @@ export const authQueryKeys = {
     search?: string
     role?: UserRole
     status?: UserStatus
+    verified?: boolean
+    mfa?: boolean
     sort?: string
     page: number
   }) => ["admin", "users", params] as const,
@@ -469,6 +471,8 @@ export function useAdminUsersQuery(
     search?: string
     role?: UserRole
     status?: UserStatus
+    verified?: boolean
+    mfa?: boolean
     sort: "newest" | "oldest" | "email"
     page: number
   },
