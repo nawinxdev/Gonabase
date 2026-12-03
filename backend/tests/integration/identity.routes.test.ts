@@ -95,6 +95,21 @@ describe("GoNaBase Identity & Admin Management API Integration", () => {
       tier: "pro",
     });
 
+    // Security S-01 & S-02: forged avatar magic bytes and prototype pollution keys are rejected
+    const forgedAvatar = await request(app)
+      .post("/api/v1/users/me/avatar")
+      .set("Authorization", `Bearer ${accessToken}`)
+      .send({
+        dataUrl: `data:image/png;base64,${Buffer.from("<script>alert(1)</script>").toString("base64")}`,
+      });
+    expect(forgedAvatar.status).toBe(400);
+
+    const protoMeta = await request(app)
+      .patch("/api/v1/users/me")
+      .set("Authorization", `Bearer ${accessToken}`)
+      .send({ publicMetadata: { constructor: "bad" } });
+    expect(protoMeta.status).toBe(400);
+
     // Avatar upload + removal
     const validPngDataUrl =
       "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";

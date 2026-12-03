@@ -30,8 +30,8 @@ export class PasswordlessService {
     const normalizedEmail = email.trim().toLowerCase();
     const user = await this.userRepository.findByEmail(normalizedEmail);
 
-    // Anti-enumeration: silently succeed if user does not exist
-    if (!user) {
+    // Anti-enumeration: silently succeed if user does not exist or is suspended
+    if (!user || user.status === "suspended") {
       return;
     }
 
@@ -147,7 +147,7 @@ export class PasswordlessService {
     const user = await this.userRepository.findByEmail(normalizedEmail);
 
     // Anti-enumeration
-    if (!user) {
+    if (!user || user.status === "suspended") {
       return;
     }
 

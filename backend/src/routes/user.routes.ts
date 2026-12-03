@@ -1,6 +1,7 @@
 import { Router, RequestHandler } from "express";
 import { UserController } from "../controllers/user.controller.js";
 import { requireVerifiedEmail } from "../middleware/auth.middleware.js";
+import { authLimiter } from "../middleware/rate-limit.middleware.js";
 import { validate } from "../middleware/validate.middleware.js";
 import {
   loginHistoryQuerySchema,
@@ -28,20 +29,28 @@ export function createUserRouter(
   router.delete("/me/avatar", userController.removeAvatar);
   router.post(
     "/me/email",
+    authLimiter,
     validate(requestEmailChangeSchema),
     userController.requestEmailChange,
   );
   router.post(
     "/me/email/confirm",
+    authLimiter,
     validate(confirmEmailChangeSchema),
     userController.confirmEmailChange,
   );
   router.post(
     "/me/password",
+    authLimiter,
     validate(updatePasswordSchema),
     userController.updatePassword,
   );
-  router.delete("/me", validate(deleteAccountSchema), userController.deleteAccount);
+  router.delete(
+    "/me",
+    authLimiter,
+    validate(deleteAccountSchema),
+    userController.deleteAccount,
+  );
   router.get(
     "/me/login-history",
     validate(loginHistoryQuerySchema),

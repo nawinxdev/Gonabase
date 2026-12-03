@@ -8,6 +8,8 @@ const metadataValueSchema = z.union([
   z.null(),
 ]);
 
+const FORBIDDEN_METADATA_KEYS = new Set(["__proto__", "constructor", "prototype"]);
+
 export const metadataRecordSchema = z
   .record(
     z
@@ -15,7 +17,10 @@ export const metadataRecordSchema = z
       .trim()
       .min(1, "Metadata key cannot be empty")
       .max(64, "Metadata key must be at most 64 characters")
-      .regex(/^[a-zA-Z0-9_.-]+$/, "Metadata key can only contain letters, numbers, _, ., -"),
+      .regex(/^[a-zA-Z0-9_.-]+$/, "Metadata key can only contain letters, numbers, _, ., -")
+      .refine((key) => !FORBIDDEN_METADATA_KEYS.has(key), {
+        message: "Reserved metadata key is not allowed",
+      }),
     metadataValueSchema,
   )
   .refine((obj) => Object.keys(obj).length <= 30, {
@@ -68,6 +73,33 @@ export const confirmEmailChangeSchema = z.object({
   }),
 });
 
+function hasValidImageMagicBytes(dataUrl: string): boolean {
+  const commaIdx = dataUrl.indexOf(",");
+  if (commaIdx === -1) return false;
+  const header = dataUrl.slice(0, commaIdx);
+  const bytes = Buffer.from(dataUrl.slice(commaIdx + 1), "base64");
+  if (bytes.length < 12) return false;
+
+  if (header.includes("image/png")) {
+    return (
+      bytes[0] === 0x89 &&
+      bytes[1] === 0x50 &&
+      bytes[2] === 0x4e &&
+      bytes[3] === 0x47
+    );
+  }
+  if (header.includes("image/jpeg") || header.includes("image/jpg")) {
+    return bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff;
+  }
+  if (header.includes("image/webp")) {
+    return (
+      bytes.subarray(0, 4).toString("ascii") === "RIFF" &&
+      bytes.subarray(8, 12).toString("ascii") === "WEBP"
+    );
+  }
+  return false;
+}
+
 export const uploadAvatarSchema = z.object({
   body: z.object({
     dataUrl: z
@@ -77,7 +109,10 @@ export const uploadAvatarSchema = z.object({
         /^data:image\/(png|jpeg|jpg|webp);base64,[A-Za-z0-9+/=]+$/,
         "Avatar must be a valid PNG, JPEG, or WebP base64 image",
       )
-      .max(700_000, "Avatar image must be smaller than 500 KB"),
+      .max(700_000, "Avatar image must be smaller than 500 KB")
+      .refine(hasValidImageMagicBytes, {
+        message: "Avatar file contents do not match a valid PNG, JPEG, or WebP image",
+      }),
   }),
 });
 

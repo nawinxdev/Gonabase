@@ -360,9 +360,10 @@ export class UserRepository implements IUserRepository {
     const values: unknown[] = [];
 
     if (params.search && params.search.trim()) {
-      values.push(`%${params.search.trim().toLowerCase()}%`);
+      const escaped = params.search.trim().toLowerCase().replace(/[\\%_]/g, "\\$&");
+      values.push(`%${escaped}%`);
       conditions.push(
-        `(LOWER(email) LIKE $${values.length} OR LOWER(COALESCE(name, '')) LIKE $${values.length})`,
+        `(LOWER(email) LIKE $${values.length} ESCAPE '\\' OR LOWER(COALESCE(name, '')) LIKE $${values.length} ESCAPE '\\')`,
       );
     }
     if (params.role) {
