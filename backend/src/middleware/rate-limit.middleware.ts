@@ -44,3 +44,33 @@ export const refreshLimiter = rateLimit({
     message: "Too many token refresh requests, please try again later",
   },
 });
+
+export const otpRequestLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  limit: isDev ? 30 : 5,
+  keyGenerator: (req) =>
+    `${req.ip ?? "unknown"}:${String(req.body?.email ?? "").toLowerCase()}:${req.path}`,
+  standardHeaders: "draft-7",
+  legacyHeaders: false,
+  skip: () => isTest,
+  message: {
+    status: "error",
+    code: "TOO_MANY_REQUESTS",
+    message: "Too many code requests. Please wait a few minutes before requesting another.",
+  },
+});
+
+export const mfaVerifyLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  limit: isDev ? 50 : 10,
+  skipSuccessfulRequests: true,
+  keyGenerator: (req) => `${req.ip ?? "unknown"}:${req.baseUrl}${req.path}`,
+  standardHeaders: "draft-7",
+  legacyHeaders: false,
+  skip: () => isTest,
+  message: {
+    status: "error",
+    code: "TOO_MANY_REQUESTS",
+    message: "Too many verification attempts. Please wait a few minutes and try again.",
+  },
+});

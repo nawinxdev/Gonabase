@@ -59,7 +59,11 @@ export function createApp(container: AppContainer = createContainer()): Express 
     "/api/v1",
     createApiRouter({
       authController: container.authController,
+      oauthController: container.oauthController,
+      passwordlessController: container.passwordlessController,
+      mfaController: container.mfaController,
       sessionController: container.sessionController,
+      deviceController: container.deviceController,
       userController: container.userController,
       authenticate: container.authenticate,
       optionalAuthenticate: container.optionalAuthenticate,

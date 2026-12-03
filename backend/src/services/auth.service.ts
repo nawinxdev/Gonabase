@@ -4,12 +4,19 @@ import { IUserRepository } from "../repositories/user.repository.js";
 import { ISessionRepository } from "../repositories/session.repository.js";
 import { IRefreshTokenRepository } from "../repositories/refresh-token.repository.js";
 import { IVerificationTokenRepository } from "../repositories/verification-token.repository.js";
+import { IOAuthRepository } from "../repositories/oauth.repository.js";
+import { IMfaRepository } from "../repositories/mfa.repository.js";
+import { ITrustedDeviceRepository } from "../repositories/trusted-device.repository.js";
 import { TokenService } from "./token.service.js";
 import { IEmailService } from "./email.service.js";
+import { LoginHistoryService } from "./login-history.service.js";
 import {
+  AuthMethod,
+  LoginFlowResult,
   PublicUser,
   RequestMeta,
   toPublicUser,
+  UserEntity,
 } from "../types/auth.types.js";
 import {
   RegisterInput,
@@ -28,6 +35,7 @@ import {
   hashPassword,
   verifyPassword,
 } from "../utils/crypto.js";
+import { parseDeviceMeta } from "../utils/device.js";
 import { logger } from "../utils/logger.js";
 
 export type TransactionRunner = <T>(fn: (tx?: Queryable) => Promise<T>) => Promise<T>;
@@ -37,16 +45,13 @@ export interface AuthServiceDeps {
   sessionRepository: ISessionRepository;
   refreshTokenRepository: IRefreshTokenRepository;
   verificationTokenRepository: IVerificationTokenRepository;
+  oauthRepository: IOAuthRepository;
+  mfaRepository: IMfaRepository;
+  trustedDeviceRepository: ITrustedDeviceRepository;
   tokenService: TokenService;
   emailService: IEmailService;
+  loginHistoryService: LoginHistoryService;
   withTransaction: TransactionRunner;
-}
-
-export interface LoginResult {
-  accessToken: string;
-  refreshToken: string;
-  user: PublicUser;
-  sessionId: string;
 }
 
 export interface RefreshResult {
@@ -55,7 +60,8 @@ export interface RefreshResult {
   sessionId: string;
 }
 
-const MS_PER_HOUR = 60 * 60 * 1000;
+const MS_PER_MINUTE = 60 * 1000;
+const MS_PER_HOUR = 60 * MS_PER_MINUTE;
 const MS_PER_DAY = 24 * MS_PER_HOUR;
 const MAX_FAILED_LOGIN_ATTEMPTS = 10;
 const ACCOUNT_LOCKOUT_MS = 15 * 60 * 1000;
@@ -70,32 +76,186 @@ export class AuthService {
 
   constructor(private readonly deps: AuthServiceDeps) {}
 
-  private assertNotLocked(normalizedEmail: string): void {
+  private assertNotLocked(normalizedEmail: string): boolean {
     const state = this.failedLogins.get(normalizedEmail);
-    if (!state || !state.lockedUntil) return;
+    if (!state || !state.lockedUntil) return false;
     if (state.lockedUntil > Date.now()) {
       throw new TooManyRequestsError(
         "Account temporarily locked due to too many failed login attempts. Try again in 15 minutes.",
       );
     }
     this.failedLogins.delete(normalizedEmail);
+    return false;
   }
 
-  private recordFailedLogin(normalizedEmail: string): void {
+  private recordFailedLogin(normalizedEmail: string): boolean {
     const prev = this.failedLogins.get(normalizedEmail) ?? {
       count: 0,
       lockedUntil: null,
     };
     const nextCount = prev.count + 1;
+    const locked = nextCount >= MAX_FAILED_LOGIN_ATTEMPTS;
     this.failedLogins.set(normalizedEmail, {
       count: nextCount,
-      lockedUntil:
-        nextCount >= MAX_FAILED_LOGIN_ATTEMPTS ? Date.now() + ACCOUNT_LOCKOUT_MS : null,
+      lockedUntil: locked ? Date.now() + ACCOUNT_LOCKOUT_MS : null,
     });
+    return locked;
   }
 
   private clearFailedLogins(normalizedEmail: string): void {
     this.failedLogins.delete(normalizedEmail);
+  }
+
+  /**
+   * Shared primary login completion used by Password, OAuth, Email OTP, and Magic Link.
+   * Enforces email verification, checks 30-day trusted devices, issues MFA challenge if required,
+   * or atomically creates session + refresh token + login history entry.
+   */
+  async completePrimaryLogin(
+    user: UserEntity,
+    authMethod: AuthMethod,
+    meta: RequestMeta,
+  ): Promise<LoginFlowResult> {
+    if (!user.email_verified) {
+      throw new ForbiddenError(
+        "Please verify your email address before logging in",
+        "EMAIL_NOT_VERIFIED",
+      );
+    }
+
+    let matchedTrustedDeviceId: string | null = null;
+    if (user.mfa_enabled && meta.trustedDeviceToken) {
+      const tokenHash = this.deps.tokenService.hashOpaqueToken(meta.trustedDeviceToken);
+      const trusted = await this.deps.trustedDeviceRepository.findValidByTokenHash(
+        user.id,
+        tokenHash,
+      );
+      if (trusted) {
+        matchedTrustedDeviceId = trusted.id;
+        await this.deps.trustedDeviceRepository.touchLastUsed(trusted.id, meta.ipAddress);
+      }
+    }
+
+    if (user.mfa_enabled && !matchedTrustedDeviceId) {
+      const { rawToken: challengeToken, tokenHash: challengeHash } =
+        this.deps.tokenService.generateOpaqueToken();
+      const expiresAt = new Date(Date.now() + env.MFA_CHALLENGE_TTL_MINUTES * MS_PER_MINUTE);
+
+      await this.deps.withTransaction(async (tx) => {
+        await this.deps.mfaRepository.createChallenge(
+          {
+            userId: user.id,
+            challengeHash,
+            authMethod,
+            ipAddress: meta.ipAddress,
+            userAgent: meta.userAgent,
+            expiresAt,
+          },
+          tx,
+        );
+
+        await this.deps.loginHistoryService.recordEvent(
+          {
+            userId: user.id,
+            emailAttempted: user.email,
+            eventType: "mfa_challenge",
+            authMethod,
+            status: "mfa_required",
+            meta,
+          },
+          tx,
+        );
+      });
+
+      return {
+        mfaRequired: true,
+        challengeToken,
+        methods: ["totp", "recovery_code"],
+      };
+    }
+
+    return this.issueSessionForUser(user, authMethod, meta, matchedTrustedDeviceId);
+  }
+
+  /**
+   * Atomically creates a session, refresh token, access JWT, and login_history row.
+   */
+  async issueSessionForUser(
+    user: UserEntity,
+    authMethod: AuthMethod,
+    meta: RequestMeta,
+    trustedDeviceId: string | null = null,
+    historyEventType: "login_success" | "mfa_success" | "mfa_recovery_used" = "login_success",
+    historyAuthMethod?: "totp" | "recovery_code",
+  ): Promise<Extract<LoginFlowResult, { mfaRequired: false }>> {
+    const expiresAt = new Date(Date.now() + env.REFRESH_TOKEN_TTL_DAYS * MS_PER_DAY);
+    const { rawToken: refreshToken, tokenHash } =
+      this.deps.tokenService.generateOpaqueToken();
+    const device = parseDeviceMeta(meta.userAgent);
+
+    const [session, oauthAccounts] = await Promise.all([
+      this.deps.withTransaction(async (tx) => {
+        const createdSession = await this.deps.sessionRepository.create(
+          {
+            userId: user.id,
+            ipAddress: meta.ipAddress,
+            userAgent: meta.userAgent,
+            authMethod,
+            deviceName: device.deviceName,
+            browser: device.browser,
+            os: device.os,
+            deviceType: device.deviceType,
+            trustedDeviceId,
+            expiresAt,
+          },
+          tx,
+        );
+
+        await this.deps.refreshTokenRepository.create(
+          {
+            sessionId: createdSession.id,
+            userId: user.id,
+            tokenHash,
+            expiresAt,
+          },
+          tx,
+        );
+
+        await this.deps.loginHistoryService.recordEvent(
+          {
+            userId: user.id,
+            emailAttempted: user.email,
+            eventType: historyEventType,
+            authMethod: historyAuthMethod ?? authMethod,
+            status: "success",
+            meta,
+            sessionId: createdSession.id,
+          },
+          tx,
+        );
+
+        return createdSession;
+      }),
+      this.deps.oauthRepository.findAccountsByUserId(user.id),
+    ]);
+
+    const accessToken = this.deps.tokenService.signAccessToken({
+      sub: user.id,
+      sid: session.id,
+      email: user.email,
+      emailVerified: user.email_verified,
+    });
+
+    return {
+      mfaRequired: false,
+      accessToken,
+      refreshToken,
+      user: toPublicUser(
+        user,
+        oauthAccounts.map((a) => a.provider),
+      ),
+      sessionId: session.id,
+    };
   }
 
   async register(input: RegisterInput): Promise<{ user: PublicUser }> {
@@ -137,7 +297,6 @@ export class AuthService {
         return user;
       });
     } catch (err) {
-      // Handle race condition where two registrations use the same email concurrently
       const pgCode = (err as { code?: string }).code;
       if (pgCode === "23505") {
         throw new ConflictError("An account with this email already exists", "EMAIL_EXISTS");
@@ -175,14 +334,19 @@ export class AuthService {
       throw new ValidationError("Invalid or expired verification token");
     }
 
-    return { user: toPublicUser(verifiedUser) };
+    const accounts = await this.deps.oauthRepository.findAccountsByUserId(verifiedUser.id);
+    return {
+      user: toPublicUser(
+        verifiedUser,
+        accounts.map((a) => a.provider),
+      ),
+    };
   }
 
   async resendVerification(email: string): Promise<void> {
     const normalizedEmail = email.trim().toLowerCase();
     const user = await this.deps.userRepository.findByEmail(normalizedEmail);
 
-    // Anti-enumeration: silently succeed if user doesn't exist or is already verified
     if (!user || user.email_verified) {
       return;
     }
@@ -212,83 +376,85 @@ export class AuthService {
     await this.deps.emailService.sendVerificationEmail(user.email, rawToken);
   }
 
-  async login(input: LoginInput, meta: RequestMeta): Promise<LoginResult> {
+  async login(input: LoginInput, meta: RequestMeta): Promise<LoginFlowResult> {
     const normalizedEmail = input.email.trim().toLowerCase();
-    this.assertNotLocked(normalizedEmail);
 
     const user = await this.deps.userRepository.findByEmail(normalizedEmail);
 
-    if (!user) {
-      // Mitigate timing-based email enumeration
+    try {
+      this.assertNotLocked(normalizedEmail);
+    } catch (lockErr) {
+      if (user) {
+        await this.deps.loginHistoryService.recordEvent({
+          userId: user.id,
+          emailAttempted: normalizedEmail,
+          eventType: "account_locked",
+          authMethod: "password",
+          status: "blocked",
+          failureReason: "Account temporarily locked due to failed attempts",
+          meta,
+        });
+      }
+      throw lockErr;
+    }
+
+    if (!user || !user.password_hash) {
+      // Mitigate timing-based email enumeration even for OAuth-only accounts
       const dummyHash = await getDummyPasswordHash();
       await verifyPassword(dummyHash, input.password);
-      this.recordFailedLogin(normalizedEmail);
+      const justLocked = this.recordFailedLogin(normalizedEmail);
+
+      if (user) {
+        await this.deps.loginHistoryService.recordEvent({
+          userId: user.id,
+          emailAttempted: normalizedEmail,
+          eventType: justLocked ? "account_locked" : "login_failed",
+          authMethod: "password",
+          status: justLocked ? "blocked" : "failed",
+          failureReason: "Password not configured; use OAuth or passwordless sign-in",
+          meta,
+        });
+      }
+
       throw new UnauthorizedError("Invalid email or password", "INVALID_CREDENTIALS");
     }
 
     const isPasswordValid = await verifyPassword(user.password_hash, input.password);
     if (!isPasswordValid) {
-      this.recordFailedLogin(normalizedEmail);
+      const justLocked = this.recordFailedLogin(normalizedEmail);
+      await this.deps.loginHistoryService.recordEvent({
+        userId: user.id,
+        emailAttempted: normalizedEmail,
+        eventType: justLocked ? "account_locked" : "login_failed",
+        authMethod: "password",
+        status: justLocked ? "blocked" : "failed",
+        failureReason: "Invalid password",
+        meta,
+      });
       throw new UnauthorizedError("Invalid email or password", "INVALID_CREDENTIALS");
     }
 
     this.clearFailedLogins(normalizedEmail);
 
     if (!user.email_verified) {
-      throw new ForbiddenError(
-        "Please verify your email address before logging in",
-        "EMAIL_NOT_VERIFIED",
-      );
+      await this.deps.loginHistoryService.recordEvent({
+        userId: user.id,
+        emailAttempted: normalizedEmail,
+        eventType: "login_failed",
+        authMethod: "password",
+        status: "failed",
+        failureReason: "Email not verified",
+        meta,
+      });
     }
 
-    const expiresAt = new Date(Date.now() + env.REFRESH_TOKEN_TTL_DAYS * MS_PER_DAY);
-    const { rawToken: refreshToken, tokenHash } =
-      this.deps.tokenService.generateOpaqueToken();
-
-    const session = await this.deps.withTransaction(async (tx) => {
-      const createdSession = await this.deps.sessionRepository.create(
-        {
-          userId: user.id,
-          ipAddress: meta.ipAddress,
-          userAgent: meta.userAgent,
-          expiresAt,
-        },
-        tx,
-      );
-
-      await this.deps.refreshTokenRepository.create(
-        {
-          sessionId: createdSession.id,
-          userId: user.id,
-          tokenHash,
-          expiresAt,
-        },
-        tx,
-      );
-
-      return createdSession;
-    });
-
-    const accessToken = this.deps.tokenService.signAccessToken({
-      sub: user.id,
-      sid: session.id,
-      email: user.email,
-      emailVerified: user.email_verified,
-    });
-
-    return {
-      accessToken,
-      refreshToken,
-      user: toPublicUser(user),
-      sessionId: session.id,
-    };
+    return this.completePrimaryLogin(user, "password", meta);
   }
 
   async refresh(rawRefreshToken: string): Promise<RefreshResult> {
     const tokenHash = this.deps.tokenService.hashOpaqueToken(rawRefreshToken);
 
     const outcome = await this.deps.withTransaction(async (tx) => {
-      // Row-level lock prevents concurrent refresh race conditions (TOCTOU)
       const existingToken =
         await this.deps.refreshTokenRepository.findByTokenHashForUpdate(tokenHash, tx);
 
@@ -296,7 +462,6 @@ export class AuthService {
         return { status: "invalid" as const };
       }
 
-      // Reuse detection: a previously revoked/rotated token was presented again
       if (existingToken.revoked_at !== null) {
         logger.warn(
           {
@@ -313,7 +478,6 @@ export class AuthService {
         );
         await this.deps.sessionRepository.revokeById(existingToken.session_id, tx);
 
-        // Return instead of throwing inside withTransaction so the revocation COMMITS!
         return { status: "reuse" as const };
       }
 
@@ -425,7 +589,6 @@ export class AuthService {
     const normalizedEmail = email.trim().toLowerCase();
     const user = await this.deps.userRepository.findByEmail(normalizedEmail);
 
-    // Anti-enumeration: always return normally even if user does not exist
     if (!user) {
       return;
     }
@@ -480,9 +643,9 @@ export class AuthService {
         "password_reset",
         tx,
       );
-      // Terminate all existing sessions and refresh tokens upon password reset
       await this.deps.refreshTokenRepository.revokeAllForUser(tokenRecord.user_id, tx);
       await this.deps.sessionRepository.revokeAllForUser(tokenRecord.user_id, tx);
+      await this.deps.trustedDeviceRepository.revokeAllForUser(tokenRecord.user_id, tx);
     });
   }
 }

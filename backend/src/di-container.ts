@@ -1,3 +1,4 @@
+import { RequestHandler } from "express";
 import { createDatabase, DatabaseClient } from "./config/database.js";
 import { UserRepository, IUserRepository } from "./repositories/user.repository.js";
 import { SessionRepository, ISessionRepository } from "./repositories/session.repository.js";
@@ -9,19 +10,41 @@ import {
   VerificationTokenRepository,
   IVerificationTokenRepository,
 } from "./repositories/verification-token.repository.js";
+import { OAuthRepository, IOAuthRepository } from "./repositories/oauth.repository.js";
+import { MfaRepository, IMfaRepository } from "./repositories/mfa.repository.js";
+import {
+  TrustedDeviceRepository,
+  ITrustedDeviceRepository,
+} from "./repositories/trusted-device.repository.js";
+import {
+  LoginHistoryRepository,
+  ILoginHistoryRepository,
+} from "./repositories/login-history.repository.js";
 import { TokenService } from "./services/token.service.js";
 import { createEmailService, IEmailService } from "./services/email.service.js";
+import { LoginHistoryService } from "./services/login-history.service.js";
 import { AuthService, TransactionRunner } from "./services/auth.service.js";
+import { OAuthService } from "./services/oauth.service.js";
+import {
+  HttpOAuthProviderClient,
+  IOAuthProviderClient,
+} from "./services/oauth-client.service.js";
+import { PasswordlessService } from "./services/passwordless.service.js";
+import { MfaService } from "./services/mfa.service.js";
 import { SessionService } from "./services/session.service.js";
+import { DeviceService } from "./services/device.service.js";
 import { UserService } from "./services/user.service.js";
 import { AuthController } from "./controllers/auth.controller.js";
+import { OAuthController } from "./controllers/oauth.controller.js";
+import { PasswordlessController } from "./controllers/passwordless.controller.js";
+import { MfaController } from "./controllers/mfa.controller.js";
 import { SessionController } from "./controllers/session.controller.js";
+import { DeviceController } from "./controllers/device.controller.js";
 import { UserController } from "./controllers/user.controller.js";
 import {
   createAuthMiddleware,
   createOptionalAuthMiddleware,
 } from "./middleware/auth.middleware.js";
-import { RequestHandler } from "express";
 
 export interface AppContainer {
   db?: DatabaseClient;
@@ -31,13 +54,27 @@ export interface AppContainer {
   sessionRepository: ISessionRepository;
   refreshTokenRepository: IRefreshTokenRepository;
   verificationTokenRepository: IVerificationTokenRepository;
+  oauthRepository: IOAuthRepository;
+  mfaRepository: IMfaRepository;
+  trustedDeviceRepository: ITrustedDeviceRepository;
+  loginHistoryRepository: ILoginHistoryRepository;
   tokenService: TokenService;
   emailService: IEmailService;
+  oauthClient: IOAuthProviderClient;
+  loginHistoryService: LoginHistoryService;
   authService: AuthService;
+  oauthService: OAuthService;
+  passwordlessService: PasswordlessService;
+  mfaService: MfaService;
   sessionService: SessionService;
+  deviceService: DeviceService;
   userService: UserService;
   authController: AuthController;
+  oauthController: OAuthController;
+  passwordlessController: PasswordlessController;
+  mfaController: MfaController;
   sessionController: SessionController;
+  deviceController: DeviceController;
   userController: UserController;
   authenticate: RequestHandler;
   optionalAuthenticate: RequestHandler;
@@ -49,8 +86,13 @@ export interface ContainerOverrides {
   sessionRepository?: ISessionRepository;
   refreshTokenRepository?: IRefreshTokenRepository;
   verificationTokenRepository?: IVerificationTokenRepository;
+  oauthRepository?: IOAuthRepository;
+  mfaRepository?: IMfaRepository;
+  trustedDeviceRepository?: ITrustedDeviceRepository;
+  loginHistoryRepository?: ILoginHistoryRepository;
   tokenService?: TokenService;
   emailService?: IEmailService;
+  oauthClient?: IOAuthProviderClient;
   withTransaction?: TransactionRunner;
   healthCheck?: () => Promise<boolean>;
 }
@@ -60,7 +102,11 @@ export function createContainer(overrides: ContainerOverrides = {}): AppContaine
     !overrides.userRepository ||
     !overrides.sessionRepository ||
     !overrides.refreshTokenRepository ||
-    !overrides.verificationTokenRepository;
+    !overrides.verificationTokenRepository ||
+    !overrides.oauthRepository ||
+    !overrides.mfaRepository ||
+    !overrides.trustedDeviceRepository ||
+    !overrides.loginHistoryRepository;
 
   const db = overrides.db ?? (needsRealDb ? createDatabase() : undefined);
 
@@ -70,25 +116,66 @@ export function createContainer(overrides: ContainerOverrides = {}): AppContaine
     overrides.refreshTokenRepository ?? new RefreshTokenRepository(db!);
   const verificationTokenRepository =
     overrides.verificationTokenRepository ?? new VerificationTokenRepository(db!);
+  const oauthRepository = overrides.oauthRepository ?? new OAuthRepository(db!);
+  const mfaRepository = overrides.mfaRepository ?? new MfaRepository(db!);
+  const trustedDeviceRepository =
+    overrides.trustedDeviceRepository ?? new TrustedDeviceRepository(db!);
+  const loginHistoryRepository =
+    overrides.loginHistoryRepository ?? new LoginHistoryRepository(db!);
 
   const tokenService = overrides.tokenService ?? new TokenService();
   const emailService = overrides.emailService ?? createEmailService();
+  const oauthClient = overrides.oauthClient ?? new HttpOAuthProviderClient();
 
   const withTransaction: TransactionRunner =
     overrides.withTransaction ??
-    (db
-      ? (fn) => db.withTransaction((client) => fn(client))
-      : (fn) => fn(undefined));
+    (db ? (fn) => db.withTransaction((client) => fn(client)) : (fn) => fn(undefined));
+
+  const loginHistoryService = new LoginHistoryService(loginHistoryRepository);
 
   const authService = new AuthService({
     userRepository,
     sessionRepository,
     refreshTokenRepository,
     verificationTokenRepository,
+    oauthRepository,
+    mfaRepository,
+    trustedDeviceRepository,
     tokenService,
     emailService,
+    loginHistoryService,
     withTransaction,
   });
+
+  const oauthService = new OAuthService(
+    userRepository,
+    oauthRepository,
+    tokenService,
+    authService,
+    loginHistoryService,
+    oauthClient,
+    withTransaction,
+  );
+
+  const passwordlessService = new PasswordlessService(
+    userRepository,
+    verificationTokenRepository,
+    tokenService,
+    emailService,
+    authService,
+    loginHistoryService,
+    withTransaction,
+  );
+
+  const mfaService = new MfaService(
+    userRepository,
+    mfaRepository,
+    trustedDeviceRepository,
+    tokenService,
+    authService,
+    loginHistoryService,
+    withTransaction,
+  );
 
   const sessionService = new SessionService(
     sessionRepository,
@@ -96,11 +183,24 @@ export function createContainer(overrides: ContainerOverrides = {}): AppContaine
     withTransaction,
   );
 
-  const userService = new UserService(userRepository);
+  const deviceService = new DeviceService(trustedDeviceRepository, tokenService);
+
+  const userService = new UserService(
+    userRepository,
+    oauthRepository,
+    sessionRepository,
+    refreshTokenRepository,
+    trustedDeviceRepository,
+    withTransaction,
+  );
 
   const authController = new AuthController(authService);
+  const oauthController = new OAuthController(oauthService);
+  const passwordlessController = new PasswordlessController(passwordlessService);
+  const mfaController = new MfaController(mfaService);
   const sessionController = new SessionController(sessionService);
-  const userController = new UserController(userService);
+  const deviceController = new DeviceController(deviceService);
+  const userController = new UserController(userService, loginHistoryService);
 
   const authenticate = createAuthMiddleware(tokenService, sessionRepository);
   const optionalAuthenticate = createOptionalAuthMiddleware(
@@ -116,13 +216,27 @@ export function createContainer(overrides: ContainerOverrides = {}): AppContaine
     sessionRepository,
     refreshTokenRepository,
     verificationTokenRepository,
+    oauthRepository,
+    mfaRepository,
+    trustedDeviceRepository,
+    loginHistoryRepository,
     tokenService,
     emailService,
+    oauthClient,
+    loginHistoryService,
     authService,
+    oauthService,
+    passwordlessService,
+    mfaService,
     sessionService,
+    deviceService,
     userService,
     authController,
+    oauthController,
+    passwordlessController,
+    mfaController,
     sessionController,
+    deviceController,
     userController,
     authenticate,
     optionalAuthenticate,

@@ -3,6 +3,7 @@ import { IRefreshTokenRepository } from "../repositories/refresh-token.repositor
 import { PublicSession } from "../types/auth.types.js";
 import { NotFoundError } from "../utils/errors.js";
 import { TransactionRunner } from "./auth.service.js";
+import { parseDeviceMeta } from "../utils/device.js";
 
 export class SessionService {
   constructor(
@@ -16,15 +17,24 @@ export class SessionService {
     currentSessionId: string,
   ): Promise<PublicSession[]> {
     const sessions = await this.sessionRepository.findActiveByUserId(userId);
-    return sessions.map((session) => ({
-      id: session.id,
-      ipAddress: session.ip_address,
-      userAgent: session.user_agent,
-      expiresAt: session.expires_at.toISOString(),
-      lastUsedAt: session.last_used_at.toISOString(),
-      createdAt: session.created_at.toISOString(),
-      isCurrent: session.id === currentSessionId,
-    }));
+    return sessions.map((session) => {
+      const fallback = parseDeviceMeta(session.user_agent);
+      return {
+        id: session.id,
+        ipAddress: session.ip_address,
+        userAgent: session.user_agent,
+        authMethod: session.auth_method ?? "password",
+        deviceName: session.device_name ?? fallback.deviceName,
+        browser: session.browser ?? fallback.browser,
+        os: session.os ?? fallback.os,
+        deviceType: session.device_type ?? fallback.deviceType,
+        isTrustedDevice: Boolean(session.trusted_device_id),
+        expiresAt: session.expires_at.toISOString(),
+        lastUsedAt: session.last_used_at.toISOString(),
+        createdAt: session.created_at.toISOString(),
+        isCurrent: session.id === currentSessionId,
+      };
+    });
   }
 
   async terminateSession(userId: string, sessionId: string): Promise<void> {
@@ -37,5 +47,26 @@ export class SessionService {
       await this.refreshTokenRepository.revokeAllForSession(sessionId, tx);
       await this.sessionRepository.revokeById(sessionId, tx);
     });
+  }
+
+  async terminateOtherSessions(
+    userId: string,
+    currentSessionId: string,
+  ): Promise<{ revokedSessions: number }> {
+    const active = await this.sessionRepository.findActiveByUserId(userId);
+    const others = active.filter((s) => s.id !== currentSessionId);
+
+    if (others.length === 0) {
+      return { revokedSessions: 0 };
+    }
+
+    const revokedSessions = await this.withTransaction(async (tx) => {
+      for (const s of others) {
+        await this.refreshTokenRepository.revokeAllForSession(s.id, tx);
+      }
+      return this.sessionRepository.revokeOtherSessions(userId, currentSessionId, tx);
+    });
+
+    return { revokedSessions };
   }
 }

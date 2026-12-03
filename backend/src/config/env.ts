@@ -43,10 +43,28 @@ const envSchema = z.object({
   REFRESH_TOKEN_TTL_DAYS: z.coerce.number().int().min(1).max(90).default(7),
   EMAIL_VERIFICATION_TTL_HOURS: z.coerce.number().int().min(1).max(168).default(24),
   PASSWORD_RESET_TTL_HOURS: z.coerce.number().int().min(1).max(24).default(1),
+  OTP_TTL_MINUTES: z.coerce.number().int().min(1).max(60).default(10),
+  MAGIC_LINK_TTL_MINUTES: z.coerce.number().int().min(1).max(60).default(15),
+  MFA_CHALLENGE_TTL_MINUTES: z.coerce.number().int().min(1).max(30).default(5),
+  TRUSTED_DEVICE_TTL_DAYS: z.coerce.number().int().min(1).max(90).default(30),
+
+  MFA_ENCRYPTION_KEY: z
+    .string()
+    .min(32, "MFA_ENCRYPTION_KEY must be at least 32 characters")
+    .default("dev-only-mfa-encryption-key-change-in-production-32"),
+
+  GOOGLE_CLIENT_ID: z.string().optional().transform((v) => (v && v.trim() ? v.trim() : undefined)),
+  GOOGLE_CLIENT_SECRET: z.string().optional().transform((v) => (v && v.trim() ? v.trim() : undefined)),
+  GOOGLE_REDIRECT_URI: z.string().optional().transform((v) => (v && v.trim() ? v.trim() : undefined)),
+
+  GITHUB_CLIENT_ID: z.string().optional().transform((v) => (v && v.trim() ? v.trim() : undefined)),
+  GITHUB_CLIENT_SECRET: z.string().optional().transform((v) => (v && v.trim() ? v.trim() : undefined)),
+  GITHUB_REDIRECT_URI: z.string().optional().transform((v) => (v && v.trim() ? v.trim() : undefined)),
 
   COOKIE_SECURE: booleanFromString.default(false),
   COOKIE_DOMAIN: z.string().optional().transform((v) => (v && v.trim() ? v.trim() : undefined)),
   REFRESH_COOKIE_NAME: z.string().min(1).default("gonabase_refresh_token"),
+  TRUSTED_DEVICE_COOKIE_NAME: z.string().min(1).default("gonabase_trusted_device"),
 
   EMAIL_FROM: z.string().min(1).default("GoNaBase <no-reply@gonabase.local>"),
   SMTP_HOST: z.string().optional().transform((v) => (v && v.trim() ? v.trim() : undefined)),
@@ -72,6 +90,13 @@ function loadEnv(): Env {
     parsed.data.JWT_ACCESS_SECRET.includes("dev-only")
   ) {
     throw new Error("JWT_ACCESS_SECRET must be explicitly set in production");
+  }
+
+  if (
+    parsed.data.NODE_ENV === "production" &&
+    parsed.data.MFA_ENCRYPTION_KEY.includes("dev-only")
+  ) {
+    throw new Error("MFA_ENCRYPTION_KEY must be explicitly set in production");
   }
 
   if (parsed.data.NODE_ENV === "production" && !parsed.data.SMTP_HOST) {

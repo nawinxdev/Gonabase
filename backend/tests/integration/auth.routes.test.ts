@@ -4,8 +4,12 @@ import { Express } from "express";
 import { createContainer } from "../../src/di-container.js";
 import { createApp } from "../../src/app.js";
 import {
+  InMemoryLoginHistoryRepository,
+  InMemoryMfaRepository,
+  InMemoryOAuthRepository,
   InMemoryRefreshTokenRepository,
   InMemorySessionRepository,
+  InMemoryTrustedDeviceRepository,
   InMemoryUserRepository,
   InMemoryVerificationTokenRepository,
   MockEmailService,
@@ -35,6 +39,10 @@ describe("GoNaBase Auth API Integration", () => {
       sessionRepository: new InMemorySessionRepository(),
       refreshTokenRepository: new InMemoryRefreshTokenRepository(),
       verificationTokenRepository: new InMemoryVerificationTokenRepository(),
+      oauthRepository: new InMemoryOAuthRepository(),
+      mfaRepository: new InMemoryMfaRepository(),
+      trustedDeviceRepository: new InMemoryTrustedDeviceRepository(),
+      loginHistoryRepository: new InMemoryLoginHistoryRepository(),
       emailService,
       healthCheck: async () => true,
     });

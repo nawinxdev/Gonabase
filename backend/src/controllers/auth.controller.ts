@@ -1,9 +1,55 @@
 import { Request, Response, NextFunction } from "express";
 import { AuthService } from "../services/auth.service.js";
 import { ApiResponse } from "../utils/response.js";
-import { clearRefreshTokenCookie, setRefreshTokenCookie } from "../utils/cookies.js";
+import {
+  clearRefreshTokenCookie,
+  clearTrustedDeviceCookie,
+  setRefreshTokenCookie,
+} from "../utils/cookies.js";
 import { env } from "../config/env.js";
+import { LoginFlowResult, RequestMeta } from "../types/auth.types.js";
 import { UnauthorizedError } from "../utils/errors.js";
+
+export function extractRequestMeta(req: Request): RequestMeta {
+  return {
+    ipAddress: req.ip ?? null,
+    userAgent: req.headers["user-agent"] ?? null,
+    trustedDeviceToken: req.cookies?.[env.TRUSTED_DEVICE_COOKIE_NAME] as
+      | string
+      | undefined,
+  };
+}
+
+export function respondWithLoginResult(
+  res: Response,
+  result: LoginFlowResult,
+  successMessage = "Login successful",
+): void {
+  if (result.mfaRequired) {
+    ApiResponse.success(
+      res,
+      {
+        mfaRequired: true,
+        challengeToken: result.challengeToken,
+        methods: result.methods,
+      },
+      "Multi-factor authentication required",
+    );
+    return;
+  }
+
+  setRefreshTokenCookie(res, result.refreshToken);
+  ApiResponse.success(
+    res,
+    {
+      mfaRequired: false,
+      accessToken: result.accessToken,
+      sessionId: result.sessionId,
+      user: result.user,
+    },
+    successMessage,
+  );
+}
 
 export class AuthController {
   constructor(private readonly authService: AuthService) {}
@@ -50,22 +96,8 @@ export class AuthController {
 
   login = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
-      const result = await this.authService.login(req.body, {
-        ipAddress: req.ip ?? null,
-        userAgent: req.headers["user-agent"] ?? null,
-      });
-
-      setRefreshTokenCookie(res, result.refreshToken);
-
-      ApiResponse.success(
-        res,
-        {
-          accessToken: result.accessToken,
-          sessionId: result.sessionId,
-          user: result.user,
-        },
-        "Login successful",
-      );
+      const result = await this.authService.login(req.body, extractRequestMeta(req));
+      respondWithLoginResult(res, result);
     } catch (error) {
       next(error);
     }
@@ -78,7 +110,10 @@ export class AuthController {
         | undefined;
 
       if (!rawRefreshToken) {
-        throw new UnauthorizedError("Refresh token cookie is missing", "MISSING_REFRESH_TOKEN");
+        throw new UnauthorizedError(
+          "Refresh token cookie is missing",
+          "MISSING_REFRESH_TOKEN",
+        );
       }
 
       const result = await this.authService.refresh(rawRefreshToken);
@@ -151,6 +186,7 @@ export class AuthController {
     try {
       await this.authService.resetPassword(req.body);
       clearRefreshTokenCookie(res);
+      clearTrustedDeviceCookie(res);
 
       ApiResponse.success(
         res,

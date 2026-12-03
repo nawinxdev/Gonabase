@@ -3,9 +3,44 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { authApi, refreshAccessToken } from "@/lib/api"
 import { useAuth } from "@/context/auth-context"
+import type {
+  LoginHistoryStatus,
+  LoginResponseData,
+  MfaMethod,
+  OAuthProvider,
+} from "@/types/auth"
 
 export const authQueryKeys = {
+  providers: ["auth", "providers"] as const,
   sessions: ["auth", "sessions"] as const,
+  mfaStatus: ["auth", "mfaStatus"] as const,
+  devices: ["auth", "devices"] as const,
+  loginHistory: (page: number, status?: LoginHistoryStatus) =>
+    ["auth", "loginHistory", page, status ?? "all"] as const,
+}
+
+function applyLoginSuccess(
+  resData: LoginResponseData,
+  setSession: ReturnType<typeof useAuth>["setSession"],
+) {
+  if (!resData.mfaRequired) {
+    setSession({
+      accessToken: resData.accessToken,
+      sessionId: resData.sessionId,
+      user: resData.user,
+    })
+  }
+}
+
+export function useProvidersQuery() {
+  return useQuery({
+    queryKey: authQueryKeys.providers,
+    queryFn: async () => {
+      const res = await authApi.getProviders()
+      return res.data.providers
+    },
+    staleTime: 5 * 60 * 1000,
+  })
 }
 
 export function useLoginMutation() {
@@ -15,11 +50,69 @@ export function useLoginMutation() {
     mutationFn: (payload: { email: string; password: string }) =>
       authApi.login(payload),
     onSuccess: (res) => {
-      setSession({
-        accessToken: res.data.accessToken,
-        sessionId: res.data.sessionId,
-        user: res.data.user,
-      })
+      applyLoginSuccess(res.data, setSession)
+    },
+  })
+}
+
+export function useOAuthExchangeMutation() {
+  const { setSession } = useAuth()
+
+  return useMutation({
+    mutationFn: (code: string) => authApi.oauthExchange(code),
+    onSuccess: (res) => {
+      applyLoginSuccess(res.data, setSession)
+    },
+  })
+}
+
+export function useRequestOtpMutation() {
+  return useMutation({
+    mutationFn: (email: string) => authApi.requestOtp(email),
+  })
+}
+
+export function useVerifyOtpMutation() {
+  const { setSession } = useAuth()
+
+  return useMutation({
+    mutationFn: (payload: { email: string; code: string }) =>
+      authApi.verifyOtp(payload),
+    onSuccess: (res) => {
+      applyLoginSuccess(res.data, setSession)
+    },
+  })
+}
+
+export function useRequestMagicLinkMutation() {
+  return useMutation({
+    mutationFn: (email: string) => authApi.requestMagicLink(email),
+  })
+}
+
+export function useVerifyMagicLinkMutation() {
+  const { setSession } = useAuth()
+
+  return useMutation({
+    mutationFn: (token: string) => authApi.verifyMagicLink(token),
+    onSuccess: (res) => {
+      applyLoginSuccess(res.data, setSession)
+    },
+  })
+}
+
+export function useVerifyMfaMutation() {
+  const { setSession } = useAuth()
+
+  return useMutation({
+    mutationFn: (payload: {
+      challengeToken: string
+      method: MfaMethod
+      code: string
+      rememberDevice: boolean
+    }) => authApi.verifyMfa(payload),
+    onSuccess: (res) => {
+      applyLoginSuccess(res.data, setSession)
     },
   })
 }
@@ -100,6 +193,17 @@ export function useTerminateSessionMutation() {
   })
 }
 
+export function useRevokeOtherSessionsMutation() {
+  const queryClient = useQueryClient()
+
+  return useMutation({
+    mutationFn: () => authApi.revokeOtherSessions(),
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({ queryKey: authQueryKeys.sessions })
+    },
+  })
+}
+
 export function useRotateTokenMutation() {
   const queryClient = useQueryClient()
   const { refreshProfile } = useAuth()
@@ -115,6 +219,161 @@ export function useRotateTokenMutation() {
     },
     onSuccess: async () => {
       await queryClient.invalidateQueries({ queryKey: authQueryKeys.sessions })
+    },
+  })
+}
+
+export function useMfaStatusQuery(enabled: boolean) {
+  return useQuery({
+    queryKey: authQueryKeys.mfaStatus,
+    queryFn: async () => {
+      const res = await authApi.getMfaStatus()
+      return res.data
+    },
+    enabled,
+  })
+}
+
+export function useTotpSetupMutation() {
+  return useMutation({
+    mutationFn: () => authApi.setupTotp(),
+  })
+}
+
+export function useTotpVerifySetupMutation() {
+  const queryClient = useQueryClient()
+  const { refreshProfile } = useAuth()
+
+  return useMutation({
+    mutationFn: (code: string) => authApi.verifyTotpSetup(code),
+    onSuccess: async () => {
+      await Promise.all([
+        refreshProfile(),
+        queryClient.invalidateQueries({ queryKey: authQueryKeys.mfaStatus }),
+      ])
+    },
+  })
+}
+
+export function useDisableMfaMutation() {
+  const queryClient = useQueryClient()
+  const { refreshProfile } = useAuth()
+
+  return useMutation({
+    mutationFn: (payload: { password?: string; code?: string }) =>
+      authApi.disableTotp(payload),
+    onSuccess: async () => {
+      await Promise.all([
+        refreshProfile(),
+        queryClient.invalidateQueries({ queryKey: authQueryKeys.mfaStatus }),
+        queryClient.invalidateQueries({ queryKey: authQueryKeys.devices }),
+      ])
+    },
+  })
+}
+
+export function useRegenerateRecoveryCodesMutation() {
+  const queryClient = useQueryClient()
+
+  return useMutation({
+    mutationFn: (payload: { password?: string; code?: string }) =>
+      authApi.regenerateRecoveryCodes(payload),
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({ queryKey: authQueryKeys.mfaStatus })
+    },
+  })
+}
+
+export function useDevicesQuery(enabled: boolean) {
+  return useQuery({
+    queryKey: authQueryKeys.devices,
+    queryFn: async () => {
+      const res = await authApi.listDevices()
+      return res.data.devices
+    },
+    enabled,
+  })
+}
+
+export function useRenameDeviceMutation() {
+  const queryClient = useQueryClient()
+
+  return useMutation({
+    mutationFn: ({ deviceId, deviceName }: { deviceId: string; deviceName: string }) =>
+      authApi.renameDevice(deviceId, deviceName),
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({ queryKey: authQueryKeys.devices })
+    },
+  })
+}
+
+export function useRevokeDeviceMutation() {
+  const queryClient = useQueryClient()
+
+  return useMutation({
+    mutationFn: (deviceId: string) => authApi.revokeDevice(deviceId),
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({ queryKey: authQueryKeys.devices })
+    },
+  })
+}
+
+export function useRevokeAllDevicesMutation() {
+  const queryClient = useQueryClient()
+
+  return useMutation({
+    mutationFn: () => authApi.revokeAllDevices(),
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({ queryKey: authQueryKeys.devices })
+    },
+  })
+}
+
+export function useLoginHistoryQuery(
+  enabled: boolean,
+  page: number,
+  status?: LoginHistoryStatus,
+) {
+  return useQuery({
+    queryKey: authQueryKeys.loginHistory(page, status),
+    queryFn: async () => {
+      const res = await authApi.getLoginHistory({ page, limit: 10, status })
+      return res.data
+    },
+    enabled,
+  })
+}
+
+export function useUpdatePasswordMutation() {
+  const queryClient = useQueryClient()
+  const { refreshProfile } = useAuth()
+
+  return useMutation({
+    mutationFn: (payload: { currentPassword?: string; newPassword: string }) =>
+      authApi.updatePassword(payload),
+    onSuccess: async () => {
+      await Promise.all([
+        refreshProfile(),
+        queryClient.invalidateQueries({ queryKey: authQueryKeys.sessions }),
+        queryClient.invalidateQueries({ queryKey: authQueryKeys.devices }),
+      ])
+    },
+  })
+}
+
+export function useStartOAuthLinkMutation() {
+  return useMutation({
+    mutationFn: (provider: OAuthProvider) => authApi.startOAuthLink(provider),
+  })
+}
+
+export function useUnlinkOAuthMutation() {
+  const { refreshProfile } = useAuth()
+
+  return useMutation({
+    mutationFn: (provider: OAuthProvider) => authApi.unlinkOAuth(provider),
+    onSuccess: async () => {
+      await refreshProfile()
     },
   })
 }

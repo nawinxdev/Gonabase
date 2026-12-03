@@ -3,13 +3,21 @@ import type {
   ApiErrorResponse,
   ApiSuccessResponse,
   FieldError,
+  LoginHistoryPageData,
+  LoginHistoryStatus,
   LoginResponseData,
+  MfaMethod,
+  MfaStatusData,
+  OAuthProvider,
+  OAuthProvidersMap,
   PublicSession,
+  PublicTrustedDevice,
   PublicUser,
   RefreshResponseData,
+  TotpSetupData,
 } from "@/types/auth"
 
-const API_BASE_URL =
+export const API_BASE_URL =
   process.env.NEXT_PUBLIC_API_URL?.replace(/\/$/, "") || "http://localhost:5000"
 
 export class ApiClientError extends Error {
@@ -143,7 +151,8 @@ apiClient.interceptors.response.use(
       !originalConfig._retry &&
       !originalConfig._skipAuthRefresh &&
       !originalConfig.url?.includes("/api/v1/auth/login") &&
-      !originalConfig.url?.includes("/api/v1/auth/refresh")
+      !originalConfig.url?.includes("/api/v1/auth/refresh") &&
+      !originalConfig.url?.includes("/api/v1/auth/mfa/verify")
     ) {
       originalConfig._retry = true
       const refreshed = await refreshAccessToken()
@@ -192,6 +201,88 @@ export const authApi = {
     return res.data
   },
 
+  async getProviders() {
+    const res = await apiClient.get<ApiSuccessResponse<{ providers: OAuthProvidersMap }>>(
+      "/api/v1/auth/providers",
+    )
+    return res.data
+  },
+
+  getOAuthStartUrl(provider: OAuthProvider): string {
+    return `${API_BASE_URL}/api/v1/auth/oauth/${provider}`
+  },
+
+  async startOAuthLink(provider: OAuthProvider) {
+    const res = await apiClient.post<ApiSuccessResponse<{ authorizationUrl: string }>>(
+      `/api/v1/auth/oauth/${provider}/link`,
+    )
+    return res.data
+  },
+
+  async unlinkOAuth(provider: OAuthProvider) {
+    const res = await apiClient.delete<ApiSuccessResponse<null>>(
+      `/api/v1/auth/oauth/${provider}`,
+    )
+    return res.data
+  },
+
+  async oauthExchange(code: string) {
+    const res = await apiClient.post<ApiSuccessResponse<LoginResponseData>>(
+      "/api/v1/auth/oauth/exchange",
+      { code },
+      { _skipAuthRefresh: true } as RetryableRequestConfig,
+    )
+    return res.data
+  },
+
+  async requestOtp(email: string) {
+    const res = await apiClient.post<ApiSuccessResponse<null>>(
+      "/api/v1/auth/otp/request",
+      { email },
+    )
+    return res.data
+  },
+
+  async verifyOtp(payload: { email: string; code: string }) {
+    const res = await apiClient.post<ApiSuccessResponse<LoginResponseData>>(
+      "/api/v1/auth/otp/verify",
+      payload,
+      { _skipAuthRefresh: true } as RetryableRequestConfig,
+    )
+    return res.data
+  },
+
+  async requestMagicLink(email: string) {
+    const res = await apiClient.post<ApiSuccessResponse<null>>(
+      "/api/v1/auth/magic-link/request",
+      { email },
+    )
+    return res.data
+  },
+
+  async verifyMagicLink(token: string) {
+    const res = await apiClient.post<ApiSuccessResponse<LoginResponseData>>(
+      "/api/v1/auth/magic-link/verify",
+      { token },
+      { _skipAuthRefresh: true } as RetryableRequestConfig,
+    )
+    return res.data
+  },
+
+  async verifyMfa(payload: {
+    challengeToken: string
+    method: MfaMethod
+    code: string
+    rememberDevice: boolean
+  }) {
+    const res = await apiClient.post<ApiSuccessResponse<LoginResponseData>>(
+      "/api/v1/auth/mfa/verify",
+      payload,
+      { _skipAuthRefresh: true } as RetryableRequestConfig,
+    )
+    return res.data
+  },
+
   async logout() {
     const res = await apiClient.post<ApiSuccessResponse<null>>(
       "/api/v1/auth/logout",
@@ -231,6 +322,64 @@ export const authApi = {
     return res.data
   },
 
+  async updatePassword(payload: { currentPassword?: string; newPassword: string }) {
+    const res = await apiClient.post<ApiSuccessResponse<null>>(
+      "/api/v1/users/me/password",
+      payload,
+    )
+    return res.data
+  },
+
+  async getLoginHistory(params: {
+    page: number
+    limit: number
+    status?: LoginHistoryStatus
+  }) {
+    const res = await apiClient.get<ApiSuccessResponse<LoginHistoryPageData>>(
+      "/api/v1/users/me/login-history",
+      { params },
+    )
+    return res.data
+  },
+
+  async getMfaStatus() {
+    const res = await apiClient.get<ApiSuccessResponse<MfaStatusData>>(
+      "/api/v1/mfa/status",
+    )
+    return res.data
+  },
+
+  async setupTotp() {
+    const res = await apiClient.post<ApiSuccessResponse<TotpSetupData>>(
+      "/api/v1/mfa/totp/setup",
+    )
+    return res.data
+  },
+
+  async verifyTotpSetup(code: string) {
+    const res = await apiClient.post<ApiSuccessResponse<{ recoveryCodes: string[] }>>(
+      "/api/v1/mfa/totp/verify-setup",
+      { code },
+    )
+    return res.data
+  },
+
+  async disableTotp(payload: { password?: string; code?: string }) {
+    const res = await apiClient.post<ApiSuccessResponse<null>>(
+      "/api/v1/mfa/totp/disable",
+      payload,
+    )
+    return res.data
+  },
+
+  async regenerateRecoveryCodes(payload: { password?: string; code?: string }) {
+    const res = await apiClient.post<ApiSuccessResponse<{ recoveryCodes: string[] }>>(
+      "/api/v1/mfa/recovery-codes/regenerate",
+      payload,
+    )
+    return res.data
+  },
+
   async listSessions() {
     const res = await apiClient.get<ApiSuccessResponse<{ sessions: PublicSession[] }>>(
       "/api/v1/sessions",
@@ -241,6 +390,42 @@ export const authApi = {
   async terminateSession(sessionId: string) {
     const res = await apiClient.delete<ApiSuccessResponse<null>>(
       `/api/v1/sessions/${encodeURIComponent(sessionId)}`,
+    )
+    return res.data
+  },
+
+  async revokeOtherSessions() {
+    const res = await apiClient.post<ApiSuccessResponse<{ revokedSessions: number }>>(
+      "/api/v1/sessions/revoke-others",
+    )
+    return res.data
+  },
+
+  async listDevices() {
+    const res = await apiClient.get<ApiSuccessResponse<{ devices: PublicTrustedDevice[] }>>(
+      "/api/v1/devices",
+    )
+    return res.data
+  },
+
+  async renameDevice(deviceId: string, deviceName: string) {
+    const res = await apiClient.patch<ApiSuccessResponse<{ device: PublicTrustedDevice }>>(
+      `/api/v1/devices/${encodeURIComponent(deviceId)}`,
+      { deviceName },
+    )
+    return res.data
+  },
+
+  async revokeDevice(deviceId: string) {
+    const res = await apiClient.delete<ApiSuccessResponse<null>>(
+      `/api/v1/devices/${encodeURIComponent(deviceId)}`,
+    )
+    return res.data
+  },
+
+  async revokeAllDevices() {
+    const res = await apiClient.delete<ApiSuccessResponse<{ revokedDevices: number }>>(
+      "/api/v1/devices",
     )
     return res.data
   },

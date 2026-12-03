@@ -5,6 +5,8 @@ import { logger } from "../utils/logger.js";
 export interface IEmailService {
   sendVerificationEmail(email: string, rawToken: string): Promise<void>;
   sendPasswordResetEmail(email: string, rawToken: string): Promise<void>;
+  sendOtpEmail(email: string, code: string): Promise<void>;
+  sendMagicLinkEmail(email: string, rawToken: string): Promise<void>;
 }
 
 export class SmtpEmailService implements IEmailService {
@@ -47,6 +49,27 @@ export class SmtpEmailService implements IEmailService {
       html: `<p>You requested a password reset for your <strong>GoNaBase</strong> account.</p><p><a href="${resetUrl}">Reset Password</a></p><p>This link expires in ${env.PASSWORD_RESET_TTL_HOURS} hour(s). If you did not request this, you can safely ignore this email.</p>`,
     });
   }
+
+  async sendOtpEmail(email: string, code: string): Promise<void> {
+    await this.transporter.sendMail({
+      from: env.EMAIL_FROM,
+      to: email,
+      subject: `${code} is your GoNaBase sign-in code`,
+      text: `Your GoNaBase sign-in verification code is: ${code}\n\nThis code expires in ${env.OTP_TTL_MINUTES} minutes. Do not share this code with anyone.`,
+      html: `<p>Your <strong>GoNaBase</strong> sign-in verification code is:</p><p style="font-size:24px;font-weight:700;letter-spacing:4px;font-family:monospace;">${code}</p><p>This code expires in ${env.OTP_TTL_MINUTES} minutes. If you did not request this, ignore this email.</p>`,
+    });
+  }
+
+  async sendMagicLinkEmail(email: string, rawToken: string): Promise<void> {
+    const magicUrl = `${env.CLIENT_URL}/magic-link?token=${encodeURIComponent(rawToken)}`;
+    await this.transporter.sendMail({
+      from: env.EMAIL_FROM,
+      to: email,
+      subject: "Your GoNaBase sign-in link",
+      text: `Click the link below to sign in to GoNaBase:\n${magicUrl}\n\nThis single-use link expires in ${env.MAGIC_LINK_TTL_MINUTES} minutes.`,
+      html: `<p>Click the link below to sign in to <strong>GoNaBase</strong>:</p><p><a href="${magicUrl}">Sign in to GoNaBase</a></p><p>This single-use link expires in ${env.MAGIC_LINK_TTL_MINUTES} minutes. If you did not request this, ignore this email.</p>`,
+    });
+  }
 }
 
 export class DevEmailService implements IEmailService {
@@ -63,6 +86,18 @@ export class DevEmailService implements IEmailService {
     logger.info(
       { email, token: rawToken, resetUrl },
       "[DEV EMAIL] Password reset email generated",
+    );
+  }
+
+  async sendOtpEmail(email: string, code: string): Promise<void> {
+    logger.info({ email, code }, "[DEV EMAIL] Sign-in OTP code generated");
+  }
+
+  async sendMagicLinkEmail(email: string, rawToken: string): Promise<void> {
+    const magicUrl = `${env.CLIENT_URL}/magic-link?token=${encodeURIComponent(rawToken)}`;
+    logger.info(
+      { email, token: rawToken, magicUrl },
+      "[DEV EMAIL] Magic sign-in link generated",
     );
   }
 }

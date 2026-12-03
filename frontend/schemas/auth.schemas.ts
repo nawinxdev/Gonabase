@@ -76,9 +76,56 @@ export const resetPasswordSchema = z
     path: ["confirmPassword"],
   })
 
+export const otpRequestSchema = z.object({
+  email: emailField,
+})
+
+export const otpVerifySchema = z.object({
+  code: z
+    .string()
+    .trim()
+    .regex(/^\d{6}$/, "Enter the 6-digit verification code"),
+})
+
+export const magicLinkRequestSchema = z.object({
+  email: emailField,
+})
+
+export const totpCodeSchema = z.object({
+  code: z
+    .string()
+    .trim()
+    .regex(/^\d{6}$/, "Enter the 6-digit code from your authenticator app"),
+})
+
+export const renameDeviceSchema = z.object({
+  deviceName: z
+    .string()
+    .trim()
+    .min(1, "Device name is required")
+    .max(80, "Device name must be at most 80 characters"),
+})
+
+export const updatePasswordSchema = z
+  .object({
+    currentPassword: z.string().optional(),
+    newPassword: strongPasswordField,
+    confirmNewPassword: z.string().min(1, "Confirm your new password"),
+  })
+  .refine((data) => data.newPassword === data.confirmNewPassword, {
+    message: "Passwords do not match",
+    path: ["confirmNewPassword"],
+  })
+
 export type RegisterFormValues = z.infer<typeof registerSchema>
 export type LoginFormValues = z.infer<typeof loginSchema>
 export type VerifyEmailFormValues = z.infer<typeof verifyEmailSchema>
 export type ResendVerificationFormValues = z.infer<typeof resendVerificationSchema>
 export type ForgotPasswordFormValues = z.infer<typeof forgotPasswordSchema>
 export type ResetPasswordFormValues = z.infer<typeof resetPasswordSchema>
+export type OtpRequestFormValues = z.infer<typeof otpRequestSchema>
+export type OtpVerifyFormValues = z.infer<typeof otpVerifySchema>
+export type MagicLinkRequestFormValues = z.infer<typeof magicLinkRequestSchema>
+export type TotpCodeFormValues = z.infer<typeof totpCodeSchema>
+export type RenameDeviceFormValues = z.infer<typeof renameDeviceSchema>
+export type UpdatePasswordFormValues = z.infer<typeof updatePasswordSchema>

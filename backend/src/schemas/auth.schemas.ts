@@ -1,13 +1,13 @@
 import { z } from "zod";
 
-const emailField = z
+export const emailField = z
   .string({ error: "Email is required" })
   .trim()
   .toLowerCase()
   .email("Please provide a valid email address")
   .max(255, "Email must be at most 255 characters");
 
-const strongPasswordField = z
+export const strongPasswordField = z
   .string({ error: "Password is required" })
   .min(10, "Password must be at least 10 characters long")
   .max(128, "Password must be at most 128 characters long")

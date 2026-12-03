@@ -12,6 +12,7 @@ export function createSessionRouter(
   router.use(authenticate);
 
   router.get("/", sessionController.listSessions);
+  router.post("/revoke-others", sessionController.terminateOtherSessions);
   router.delete(
     "/:sessionId",
     validate(sessionIdParamSchema),
