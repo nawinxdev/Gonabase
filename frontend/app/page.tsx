@@ -7,12 +7,14 @@ import { DatabaseIcon, LogOutIcon } from "lucide-react"
 import { ProtectedRoute } from "@/components/auth/route-guards"
 import { ThemeToggle } from "@/components/auth/theme-toggle"
 import { AccountTab } from "@/components/dashboard/account-tab"
+import { AdminUsersTab } from "@/components/dashboard/admin-users-tab"
 import { DevicesTab } from "@/components/dashboard/devices-tab"
 import { LoginHistoryTab } from "@/components/dashboard/login-history-tab"
 import { SecurityMfaTab } from "@/components/dashboard/security-mfa-tab"
 import { useAuth } from "@/context/auth-context"
 import { useLogoutMutation, useSessionsQuery } from "@/hooks/use-auth-queries"
-import { Avatar, AvatarFallback } from "@/components/ui/avatar"
+import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar"
+import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Spinner } from "@/components/ui/spinner"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
@@ -33,7 +35,7 @@ function DashboardContent() {
   const { user, sessionId, isAuthenticated } = useAuth()
   const router = useRouter()
 
-  const [activeTab, setActiveTab] = React.useState("account")
+  const [activeTab, setActiveTab] = React.useState("profile")
   const sessionsQuery = useSessionsQuery(isAuthenticated)
   const logoutMutation = useLogoutMutation()
 
@@ -65,11 +67,15 @@ function DashboardContent() {
               <DatabaseIcon className="size-4" aria-hidden="true" />
             </span>
             <span className="text-base font-semibold tracking-tight">GoNaBase</span>
+            {user.role === "admin" && <Badge variant="secondary">Admin</Badge>}
           </div>
 
           <div className="flex items-center gap-2.5">
             <div className="hidden items-center gap-2.5 sm:flex">
               <Avatar className="size-8">
+                {user.avatarUrl && (
+                  <AvatarImage src={user.avatarUrl} alt={user.name || user.email} />
+                )}
                 <AvatarFallback className="bg-accent text-xs font-medium text-accent-foreground">
                   {getInitials(user.name, user.email)}
                 </AvatarFallback>
@@ -105,10 +111,12 @@ function DashboardContent() {
 
       <main className="mx-auto flex max-w-5xl flex-col gap-6 px-4 py-8 sm:px-6">
         <div className="flex flex-col gap-1">
-          <h1 className="text-2xl font-semibold tracking-tight">Account &amp; Security</h1>
+          <h1 className="text-2xl font-semibold tracking-tight">
+            Identity &amp; Security
+          </h1>
           <p className="text-sm text-muted-foreground">
-            Manage sign-in providers, TOTP two-factor authentication, active devices, and
-            audit history.
+            Manage your profile, sign-in methods, MFA, active devices, and audit
+            history.
           </p>
         </div>
 
@@ -118,19 +126,23 @@ function DashboardContent() {
           className="flex flex-col gap-5"
         >
           <TabsList className="w-fit flex-wrap">
-            <TabsTrigger value="account">Account</TabsTrigger>
+            <TabsTrigger value="profile">Profile</TabsTrigger>
             <TabsTrigger value="mfa">Security &amp; MFA</TabsTrigger>
             <TabsTrigger value="devices">
               Active Devices ({sessionsQuery.isLoading ? "…" : sessions.length})
             </TabsTrigger>
             <TabsTrigger value="history">Login History</TabsTrigger>
+            {user.role === "admin" && (
+              <TabsTrigger value="admin">Admin Users</TabsTrigger>
+            )}
           </TabsList>
 
-          <TabsContent value="account">
+          <TabsContent value="profile">
             <AccountTab
               user={user}
               sessionId={sessionId}
               onSessionInvalidated={handleSessionInvalidated}
+              onAccountDeleted={() => router.replace("/login")}
             />
           </TabsContent>
 
@@ -153,6 +165,15 @@ function DashboardContent() {
               enabled={isAuthenticated && activeTab === "history"}
             />
           </TabsContent>
+
+          {user.role === "admin" && (
+            <TabsContent value="admin">
+              <AdminUsersTab
+                enabled={isAuthenticated && activeTab === "admin"}
+                currentAdminId={user.id}
+              />
+            </TabsContent>
+          )}
         </Tabs>
       </main>
     </div>

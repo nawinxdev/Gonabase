@@ -116,6 +116,24 @@ export class AuthService {
     authMethod: AuthMethod,
     meta: RequestMeta,
   ): Promise<LoginFlowResult> {
+    if (user.status === "suspended") {
+      await this.deps.loginHistoryService.recordEvent({
+        userId: user.id,
+        emailAttempted: user.email,
+        eventType: "login_failed",
+        authMethod,
+        status: "blocked",
+        failureReason: user.suspended_reason ?? "Account suspended",
+        meta,
+      });
+      throw new ForbiddenError(
+        user.suspended_reason
+          ? `Account suspended: ${user.suspended_reason}`
+          : "Your account has been suspended by an administrator.",
+        "ACCOUNT_SUSPENDED",
+      );
+    }
+
     if (!user.email_verified) {
       throw new ForbiddenError(
         "Please verify your email address before logging in",
@@ -244,6 +262,7 @@ export class AuthService {
       sid: session.id,
       email: user.email,
       emailVerified: user.email_verified,
+      role: user.role ?? "user",
     });
 
     return {
@@ -280,6 +299,7 @@ export class AuthService {
             email: normalizedEmail,
             name: input.name ?? null,
             passwordHash,
+            role: env.ADMIN_EMAILS.includes(normalizedEmail) ? "admin" : "user",
           },
           tx,
         );
@@ -494,8 +514,8 @@ export class AuthService {
       }
 
       const user = await this.deps.userRepository.findById(existingToken.user_id, tx);
-      if (!user) {
-        return { status: "invalid" as const };
+      if (!user || user.status === "suspended") {
+        return { status: "session_revoked" as const };
       }
 
       const newExpiresAt = new Date(Date.now() + env.REFRESH_TOKEN_TTL_DAYS * MS_PER_DAY);
@@ -525,6 +545,7 @@ export class AuthService {
         sid: session.id,
         email: user.email,
         emailVerified: user.email_verified,
+        role: user.role ?? "user",
       });
 
       return {

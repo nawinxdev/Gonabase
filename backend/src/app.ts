@@ -65,8 +65,10 @@ export function createApp(container: AppContainer = createContainer()): Express 
       sessionController: container.sessionController,
       deviceController: container.deviceController,
       userController: container.userController,
+      adminController: container.adminController,
       authenticate: container.authenticate,
       optionalAuthenticate: container.optionalAuthenticate,
+      requireAdmin: container.requireAdmin,
     }),
   );
 

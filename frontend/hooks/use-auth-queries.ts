@@ -6,8 +6,11 @@ import { useAuth } from "@/context/auth-context"
 import type {
   LoginHistoryStatus,
   LoginResponseData,
+  MetadataMap,
   MfaMethod,
   OAuthProvider,
+  UserRole,
+  UserStatus,
 } from "@/types/auth"
 
 export const authQueryKeys = {
@@ -17,6 +20,13 @@ export const authQueryKeys = {
   devices: ["auth", "devices"] as const,
   loginHistory: (page: number, status?: LoginHistoryStatus) =>
     ["auth", "loginHistory", page, status ?? "all"] as const,
+  adminUsers: (params: {
+    search?: string
+    role?: UserRole
+    status?: UserStatus
+    sort?: string
+    page: number
+  }) => ["admin", "users", params] as const,
 }
 
 function applyLoginSuccess(
@@ -39,7 +49,8 @@ export function useProvidersQuery() {
       const res = await authApi.getProviders()
       return res.data.providers
     },
-    staleTime: 5 * 60 * 1000,
+    staleTime: 30 * 1000,
+    refetchOnWindowFocus: true,
   })
 }
 
@@ -374,6 +385,156 @@ export function useUnlinkOAuthMutation() {
     mutationFn: (provider: OAuthProvider) => authApi.unlinkOAuth(provider),
     onSuccess: async () => {
       await refreshProfile()
+    },
+  })
+}
+
+export function useUpdateProfileMutation() {
+  const { refreshProfile } = useAuth()
+
+  return useMutation({
+    mutationFn: (payload: {
+      name?: string | null
+      bio?: string | null
+      phone?: string | null
+      location?: string | null
+      publicMetadata?: MetadataMap
+    }) => authApi.updateProfile(payload),
+    onSuccess: async () => {
+      await refreshProfile()
+    },
+  })
+}
+
+export function useUploadAvatarMutation() {
+  const { refreshProfile } = useAuth()
+
+  return useMutation({
+    mutationFn: (dataUrl: string) => authApi.uploadAvatar(dataUrl),
+    onSuccess: async () => {
+      await refreshProfile()
+    },
+  })
+}
+
+export function useRemoveAvatarMutation() {
+  const { refreshProfile } = useAuth()
+
+  return useMutation({
+    mutationFn: () => authApi.removeAvatar(),
+    onSuccess: async () => {
+      await refreshProfile()
+    },
+  })
+}
+
+export function useRequestEmailChangeMutation() {
+  const { refreshProfile } = useAuth()
+
+  return useMutation({
+    mutationFn: (payload: { newEmail: string; currentPassword?: string }) =>
+      authApi.requestEmailChange(payload),
+    onSuccess: async () => {
+      await refreshProfile()
+    },
+  })
+}
+
+export function useConfirmEmailChangeMutation() {
+  const { refreshProfile } = useAuth()
+
+  return useMutation({
+    mutationFn: (token: string) => authApi.confirmEmailChange(token),
+    onSuccess: async () => {
+      await refreshProfile()
+    },
+  })
+}
+
+export function useDeleteAccountMutation() {
+  const { clearSession } = useAuth()
+
+  return useMutation({
+    mutationFn: (payload: { password?: string; confirmation: "DELETE" }) =>
+      authApi.deleteAccount(payload),
+    onSuccess: () => {
+      clearSession()
+    },
+  })
+}
+
+export function useAdminUsersQuery(
+  enabled: boolean,
+  params: {
+    search?: string
+    role?: UserRole
+    status?: UserStatus
+    sort: "newest" | "oldest" | "email"
+    page: number
+  },
+) {
+  return useQuery({
+    queryKey: authQueryKeys.adminUsers(params),
+    queryFn: async () => {
+      const res = await authApi.adminListUsers({ ...params, limit: 10 })
+      return res.data
+    },
+    enabled,
+  })
+}
+
+export function useAdminUpdateUserMutation() {
+  const queryClient = useQueryClient()
+
+  return useMutation({
+    mutationFn: ({
+      userId,
+      payload,
+    }: {
+      userId: string
+      payload: {
+        name?: string | null
+        role?: UserRole
+        publicMetadata?: MetadataMap
+        privateMetadata?: MetadataMap
+      }
+    }) => authApi.adminUpdateUser(userId, payload),
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({ queryKey: ["admin", "users"] })
+    },
+  })
+}
+
+export function useAdminSuspendUserMutation() {
+  const queryClient = useQueryClient()
+
+  return useMutation({
+    mutationFn: ({ userId, reason }: { userId: string; reason: string }) =>
+      authApi.adminSuspendUser(userId, reason),
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({ queryKey: ["admin", "users"] })
+    },
+  })
+}
+
+export function useAdminUnsuspendUserMutation() {
+  const queryClient = useQueryClient()
+
+  return useMutation({
+    mutationFn: (userId: string) => authApi.adminUnsuspendUser(userId),
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({ queryKey: ["admin", "users"] })
+    },
+  })
+}
+
+export function useAdminDeleteUserMutation() {
+  const queryClient = useQueryClient()
+
+  return useMutation({
+    mutationFn: (userId: string) => authApi.adminDeleteUser(userId),
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({ queryKey: ["admin", "users"] })
     },
   })
 }

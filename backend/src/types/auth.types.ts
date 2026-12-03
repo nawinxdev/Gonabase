@@ -1,6 +1,11 @@
 export type OAuthProvider = "google" | "github";
 export type AuthMethod = "password" | "google" | "github" | "otp" | "magic_link";
 export type MfaMethod = "totp" | "recovery_code";
+export type UserRole = "user" | "admin";
+export type UserStatus = "active" | "suspended";
+export type MetadataValue = string | number | boolean | null;
+export type MetadataMap = Record<string, MetadataValue>;
+
 export type LoginHistoryEventType =
   | "login_success"
   | "login_failed"
@@ -25,6 +30,17 @@ export interface UserEntity {
   mfa_secret_encrypted: string | null;
   mfa_enabled_at: Date | null;
   mfa_last_totp_step: number | null;
+  role: UserRole;
+  status: UserStatus;
+  suspended_at: Date | null;
+  suspended_reason: string | null;
+  avatar_url: string | null;
+  bio: string | null;
+  phone: string | null;
+  location: string | null;
+  pending_email: string | null;
+  public_metadata: MetadataMap;
+  private_metadata: MetadataMap;
   created_at: Date;
   updated_at: Date;
 }
@@ -33,6 +49,16 @@ export interface PublicUser {
   id: string;
   email: string;
   name: string | null;
+  role: UserRole;
+  status: UserStatus;
+  suspendedAt: string | null;
+  suspendedReason: string | null;
+  avatarUrl: string | null;
+  bio: string | null;
+  phone: string | null;
+  location: string | null;
+  pendingEmail: string | null;
+  publicMetadata: MetadataMap;
   emailVerified: boolean;
   emailVerifiedAt: string | null;
   hasPassword: boolean;
@@ -43,6 +69,10 @@ export interface PublicUser {
   updatedAt: string;
 }
 
+export interface AdminUser extends PublicUser {
+  privateMetadata: MetadataMap;
+}
+
 export function toPublicUser(
   user: UserEntity,
   linkedProviders: OAuthProvider[] = [],
@@ -51,6 +81,16 @@ export function toPublicUser(
     id: user.id,
     email: user.email,
     name: user.name,
+    role: user.role ?? "user",
+    status: user.status ?? "active",
+    suspendedAt: user.suspended_at ? user.suspended_at.toISOString() : null,
+    suspendedReason: user.suspended_reason ?? null,
+    avatarUrl: user.avatar_url ?? null,
+    bio: user.bio ?? null,
+    phone: user.phone ?? null,
+    location: user.location ?? null,
+    pendingEmail: user.pending_email ?? null,
+    publicMetadata: user.public_metadata ?? {},
     emailVerified: user.email_verified,
     emailVerifiedAt: user.email_verified_at ? user.email_verified_at.toISOString() : null,
     hasPassword: Boolean(user.password_hash),
@@ -59,6 +99,16 @@ export function toPublicUser(
     linkedProviders,
     createdAt: user.created_at.toISOString(),
     updatedAt: user.updated_at.toISOString(),
+  };
+}
+
+export function toAdminUser(
+  user: UserEntity,
+  linkedProviders: OAuthProvider[] = [],
+): AdminUser {
+  return {
+    ...toPublicUser(user, linkedProviders),
+    privateMetadata: user.private_metadata ?? {},
   };
 }
 
@@ -110,7 +160,8 @@ export type VerificationTokenType =
   | "email_verification"
   | "password_reset"
   | "magic_link"
-  | "email_otp";
+  | "email_otp"
+  | "email_change";
 
 export interface VerificationTokenEntity {
   id: string;
@@ -243,6 +294,7 @@ export interface AccessTokenPayload {
   sid: string;
   email: string;
   emailVerified: boolean;
+  role: UserRole;
   type: "access";
 }
 
@@ -251,6 +303,7 @@ export interface AuthContext {
   sessionId: string;
   email: string;
   emailVerified: boolean;
+  role: UserRole;
 }
 
 export interface RequestMeta {

@@ -1,6 +1,11 @@
 export type OAuthProvider = "google" | "github"
 export type AuthMethod = "password" | "google" | "github" | "otp" | "magic_link"
 export type MfaMethod = "totp" | "recovery_code"
+export type UserRole = "user" | "admin"
+export type UserStatus = "active" | "suspended"
+export type MetadataValue = string | number | boolean | null
+export type MetadataMap = Record<string, MetadataValue>
+
 export type LoginHistoryStatus = "success" | "failed" | "blocked" | "mfa_required"
 export type LoginHistoryEventType =
   | "login_success"
@@ -35,6 +40,16 @@ export interface PublicUser {
   id: string
   email: string
   name: string | null
+  role: UserRole
+  status: UserStatus
+  suspendedAt: string | null
+  suspendedReason: string | null
+  avatarUrl: string | null
+  bio: string | null
+  phone: string | null
+  location: string | null
+  pendingEmail: string | null
+  publicMetadata: MetadataMap
   emailVerified: boolean
   emailVerifiedAt: string | null
   hasPassword: boolean
@@ -43,6 +58,27 @@ export interface PublicUser {
   linkedProviders: OAuthProvider[]
   createdAt: string
   updatedAt: string
+}
+
+export interface AdminUser extends PublicUser {
+  privateMetadata: MetadataMap
+}
+
+export interface AdminUsersStats {
+  totalUsers: number
+  activeUsers: number
+  suspendedUsers: number
+  adminUsers: number
+  mfaEnabledUsers: number
+}
+
+export interface AdminUsersPageData {
+  items: AdminUser[]
+  total: number
+  page: number
+  limit: number
+  totalPages: number
+  stats: AdminUsersStats
 }
 
 export interface PublicSession {

@@ -6,11 +6,13 @@ import { MfaController } from "../controllers/mfa.controller.js";
 import { SessionController } from "../controllers/session.controller.js";
 import { DeviceController } from "../controllers/device.controller.js";
 import { UserController } from "../controllers/user.controller.js";
+import { AdminController } from "../controllers/admin.controller.js";
 import { createAuthRouter } from "./auth.routes.js";
 import { createMfaRouter } from "./mfa.routes.js";
 import { createSessionRouter } from "./session.routes.js";
 import { createDeviceRouter } from "./device.routes.js";
 import { createUserRouter } from "./user.routes.js";
+import { createAdminRouter } from "./admin.routes.js";
 
 export interface ApiRouterDeps {
   authController: AuthController;
@@ -20,8 +22,10 @@ export interface ApiRouterDeps {
   sessionController: SessionController;
   deviceController: DeviceController;
   userController: UserController;
+  adminController: AdminController;
   authenticate: RequestHandler;
   optionalAuthenticate: RequestHandler;
+  requireAdmin: RequestHandler;
 }
 
 export function createApiRouter(deps: ApiRouterDeps): Router {
@@ -42,6 +46,10 @@ export function createApiRouter(deps: ApiRouterDeps): Router {
   router.use("/sessions", createSessionRouter(deps.sessionController, deps.authenticate));
   router.use("/devices", createDeviceRouter(deps.deviceController, deps.authenticate));
   router.use("/users", createUserRouter(deps.userController, deps.authenticate));
+  router.use(
+    "/admin",
+    createAdminRouter(deps.adminController, deps.authenticate, deps.requireAdmin),
+  );
 
   return router;
 }

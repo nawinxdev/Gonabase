@@ -1,7 +1,11 @@
 import crypto from "node:crypto";
 import {
+  AdminListUsersParams,
+  AdminUpdateUserParams,
+  AdminUsersStats,
   CreateUserParams,
   IUserRepository,
+  UpdateProfileParams,
 } from "../../src/repositories/user.repository.js";
 import {
   CreateSessionParams,
@@ -82,6 +86,17 @@ export class InMemoryUserRepository implements IUserRepository {
       mfa_secret_encrypted: null,
       mfa_enabled_at: null,
       mfa_last_totp_step: null,
+      role: params.role ?? "user",
+      status: "active",
+      suspended_at: null,
+      suspended_reason: null,
+      avatar_url: null,
+      bio: null,
+      phone: null,
+      location: null,
+      pending_email: null,
+      public_metadata: {},
+      private_metadata: {},
       created_at: now,
       updated_at: now,
     };
@@ -161,6 +176,146 @@ export class InMemoryUserRepository implements IUserRepository {
     if (!user) return;
     user.mfa_last_totp_step = step;
     user.updated_at = new Date();
+  }
+
+  async updateProfile(
+    userId: string,
+    params: UpdateProfileParams,
+  ): Promise<UserEntity | null> {
+    const user = this.users.get(userId);
+    if (!user) return null;
+    if (params.name !== undefined) user.name = params.name;
+    if (params.bio !== undefined) user.bio = params.bio;
+    if (params.phone !== undefined) user.phone = params.phone;
+    if (params.location !== undefined) user.location = params.location;
+    if (params.publicMetadata !== undefined) {
+      user.public_metadata = { ...params.publicMetadata };
+    }
+    user.updated_at = new Date();
+    return { ...user };
+  }
+
+  async setAvatarUrl(userId: string, avatarUrl: string | null): Promise<UserEntity | null> {
+    const user = this.users.get(userId);
+    if (!user) return null;
+    user.avatar_url = avatarUrl;
+    user.updated_at = new Date();
+    return { ...user };
+  }
+
+  async setPendingEmail(
+    userId: string,
+    pendingEmail: string | null,
+  ): Promise<UserEntity | null> {
+    const user = this.users.get(userId);
+    if (!user) return null;
+    user.pending_email = pendingEmail ? pendingEmail.toLowerCase() : null;
+    user.updated_at = new Date();
+    return { ...user };
+  }
+
+  async confirmPendingEmail(userId: string): Promise<UserEntity | null> {
+    const user = this.users.get(userId);
+    if (!user || !user.pending_email) return null;
+    user.email = user.pending_email.toLowerCase();
+    user.pending_email = null;
+    user.email_verified = true;
+    user.email_verified_at = user.email_verified_at ?? new Date();
+    user.updated_at = new Date();
+    return { ...user };
+  }
+
+  async deleteById(userId: string): Promise<boolean> {
+    return this.users.delete(userId);
+  }
+
+  async adminListUsers(
+    params: AdminListUsersParams,
+  ): Promise<{ items: UserEntity[]; total: number; page: number; limit: number }> {
+    const q = params.search?.trim().toLowerCase();
+    const filtered = Array.from(this.users.values()).filter((u) => {
+      if (
+        q &&
+        !u.email.toLowerCase().includes(q) &&
+        !(u.name ?? "").toLowerCase().includes(q)
+      ) {
+        return false;
+      }
+      if (params.role && u.role !== params.role) return false;
+      if (params.status && u.status !== params.status) return false;
+      if (params.verified !== undefined && u.email_verified !== params.verified) {
+        return false;
+      }
+      if (params.mfa !== undefined && u.mfa_enabled !== params.mfa) return false;
+      return true;
+    });
+
+    filtered.sort((a, b) => {
+      if (params.sort === "oldest") {
+        return a.created_at.getTime() - b.created_at.getTime();
+      }
+      if (params.sort === "email") {
+        return a.email.localeCompare(b.email);
+      }
+      return b.created_at.getTime() - a.created_at.getTime();
+    });
+
+    const offset = (params.page - 1) * params.limit;
+    return {
+      items: filtered.slice(offset, offset + params.limit).map((u) => ({ ...u })),
+      total: filtered.length,
+      page: params.page,
+      limit: params.limit,
+    };
+  }
+
+  async adminGetStats(): Promise<AdminUsersStats> {
+    const all = Array.from(this.users.values());
+    return {
+      totalUsers: all.length,
+      activeUsers: all.filter((u) => u.status === "active").length,
+      suspendedUsers: all.filter((u) => u.status === "suspended").length,
+      adminUsers: all.filter((u) => u.role === "admin").length,
+      mfaEnabledUsers: all.filter((u) => u.mfa_enabled).length,
+    };
+  }
+
+  async adminUpdateUser(
+    userId: string,
+    params: AdminUpdateUserParams,
+  ): Promise<UserEntity | null> {
+    const user = this.users.get(userId);
+    if (!user) return null;
+    if (params.name !== undefined) user.name = params.name;
+    if (params.role !== undefined) user.role = params.role;
+    if (params.publicMetadata !== undefined) {
+      user.public_metadata = { ...params.publicMetadata };
+    }
+    if (params.privateMetadata !== undefined) {
+      user.private_metadata = { ...params.privateMetadata };
+    }
+    user.updated_at = new Date();
+    return { ...user };
+  }
+
+  async adminSuspendUser(userId: string, reason: string): Promise<UserEntity | null> {
+    const user = this.users.get(userId);
+    if (!user) return null;
+    user.status = "suspended";
+    user.suspended_at = new Date();
+    user.suspended_reason = reason;
+    user.updated_at = new Date();
+    return { ...user };
+  }
+
+  async adminUnsuspendUser(userId: string): Promise<UserEntity | null> {
+    const user = this.users.get(userId);
+    if (!user) return null;
+    user.status = "active";
+    user.suspended_at = null;
+    user.suspended_reason = null;
+    user.updated_at = new Date();
+    return { ...user };
   }
 }
 
@@ -781,6 +936,7 @@ export class MockEmailService implements IEmailService {
   public passwordResetEmails: Array<{ email: string; token: string }> = [];
   public otpEmails: Array<{ email: string; code: string }> = [];
   public magicLinkEmails: Array<{ email: string; token: string }> = [];
+  public emailChangeEmails: Array<{ email: string; token: string }> = [];
 
   async sendVerificationEmail(email: string, rawToken: string): Promise<void> {
     this.verificationEmails.push({ email, token: rawToken });
@@ -796,5 +952,9 @@ export class MockEmailService implements IEmailService {
 
   async sendMagicLinkEmail(email: string, rawToken: string): Promise<void> {
     this.magicLinkEmails.push({ email, token: rawToken });
+  }
+
+  async sendEmailChangeVerification(email: string, rawToken: string): Promise<void> {
+    this.emailChangeEmails.push({ email, token: rawToken });
   }
 }

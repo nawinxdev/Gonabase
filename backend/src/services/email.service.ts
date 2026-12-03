@@ -7,6 +7,7 @@ export interface IEmailService {
   sendPasswordResetEmail(email: string, rawToken: string): Promise<void>;
   sendOtpEmail(email: string, code: string): Promise<void>;
   sendMagicLinkEmail(email: string, rawToken: string): Promise<void>;
+  sendEmailChangeVerification(email: string, rawToken: string): Promise<void>;
 }
 
 export class SmtpEmailService implements IEmailService {
@@ -70,6 +71,16 @@ export class SmtpEmailService implements IEmailService {
       html: `<p>Click the link below to sign in to <strong>GoNaBase</strong>:</p><p><a href="${magicUrl}">Sign in to GoNaBase</a></p><p>This single-use link expires in ${env.MAGIC_LINK_TTL_MINUTES} minutes. If you did not request this, ignore this email.</p>`,
     });
   }
+
+  async sendEmailChangeVerification(email: string, rawToken: string): Promise<void> {
+    await this.transporter.sendMail({
+      from: env.EMAIL_FROM,
+      to: email,
+      subject: "Confirm your new GoNaBase email address",
+      text: `Use this verification token to confirm your new email address:\n\n${rawToken}\n\nThis token expires in 1 hour.`,
+      html: `<p>Use this verification token in your <strong>GoNaBase</strong> profile settings to confirm your new email address:</p><p style="font-family:monospace;font-size:14px;">${rawToken}</p><p>This token expires in 1 hour.</p>`,
+    });
+  }
 }
 
 export class DevEmailService implements IEmailService {
@@ -98,6 +109,13 @@ export class DevEmailService implements IEmailService {
     logger.info(
       { email, token: rawToken, magicUrl },
       "[DEV EMAIL] Magic sign-in link generated",
+    );
+  }
+
+  async sendEmailChangeVerification(email: string, rawToken: string): Promise<void> {
+    logger.info(
+      { email, token: rawToken },
+      "[DEV EMAIL] Email change verification token generated",
     );
   }
 }

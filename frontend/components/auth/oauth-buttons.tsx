@@ -6,6 +6,7 @@ import { useProvidersQuery } from "@/hooks/use-auth-queries"
 import type { OAuthProvider } from "@/types/auth"
 import { Button } from "@/components/ui/button"
 import { Separator } from "@/components/ui/separator"
+import { Skeleton } from "@/components/ui/skeleton"
 
 export function GoogleMark({ ...props }: React.SVGProps<SVGSVGElement>) {
   return (
@@ -39,12 +40,31 @@ export function GitHubMark({ ...props }: React.SVGProps<SVGSVGElement>) {
 }
 
 interface OAuthButtonsProps {
+  mode?: "signin" | "signup"
   disabled?: boolean
 }
 
-export function OAuthButtons({ disabled }: OAuthButtonsProps) {
+export function OAuthButtons({ mode = "signin", disabled }: OAuthButtonsProps) {
   const providersQuery = useProvidersQuery()
   const providers = providersQuery.data
+
+  if (providersQuery.isLoading) {
+    return (
+      <div className="flex flex-col gap-4">
+        <div className="grid grid-cols-2 gap-3">
+          <Skeleton className="h-10 w-full rounded-lg" />
+          <Skeleton className="h-10 w-full rounded-lg" />
+        </div>
+        <div className="flex items-center gap-3">
+          <Separator className="flex-1" />
+          <span className="shrink-0 text-xs text-muted-foreground">
+            {mode === "signup" ? "or sign up with email" : "or continue with email"}
+          </span>
+          <Separator className="flex-1" />
+        </div>
+      </div>
+    )
+  }
 
   if (!providers || (!providers.google && !providers.github)) {
     return null
@@ -54,40 +74,50 @@ export function OAuthButtons({ disabled }: OAuthButtonsProps) {
     window.location.assign(authApi.getOAuthStartUrl(provider))
   }
 
+  const hasBoth = providers.google && providers.github
+  const prefix = mode === "signup" ? "Sign up with" : "Continue with"
+
   return (
     <div className="flex flex-col gap-4">
-      <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+      <div
+        className={
+          hasBoth ? "grid grid-cols-1 gap-3 sm:grid-cols-2" : "grid grid-cols-1 gap-3"
+        }
+      >
         {providers.google && (
           <Button
             type="button"
             variant="outline"
+            size="lg"
             className="w-full"
             disabled={disabled}
             onClick={() => handleOAuth("google")}
           >
             <GoogleMark data-icon="inline-start" />
-            Google
+            {hasBoth ? "Google" : `${prefix} Google`}
           </Button>
         )}
         {providers.github && (
           <Button
             type="button"
             variant="outline"
+            size="lg"
             className="w-full"
             disabled={disabled}
             onClick={() => handleOAuth("github")}
           >
             <GitHubMark data-icon="inline-start" />
-            GitHub
+            {hasBoth ? "GitHub" : `${prefix} GitHub`}
           </Button>
         )}
       </div>
 
-      <div className="relative flex items-center justify-center">
-        <Separator />
-        <span className="bg-card px-2.5 text-xs text-muted-foreground">
-          or continue with email
+      <div className="flex items-center gap-3">
+        <Separator className="flex-1" />
+        <span className="shrink-0 text-xs text-muted-foreground">
+          {mode === "signup" ? "or sign up with email" : "or continue with email"}
         </span>
+        <Separator className="flex-1" />
       </div>
     </div>
   )

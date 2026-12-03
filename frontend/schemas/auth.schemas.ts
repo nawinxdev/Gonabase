@@ -117,6 +117,22 @@ export const updatePasswordSchema = z
     path: ["confirmNewPassword"],
   })
 
+export const profileSchema = z.object({
+  name: z.string().trim().max(100, "Name must be at most 100 characters"),
+  bio: z.string().trim().max(500, "Bio must be at most 500 characters"),
+  phone: z.string().trim().max(32, "Phone must be at most 32 characters"),
+  location: z.string().trim().max(120, "Location must be at most 120 characters"),
+})
+
+export const requestEmailChangeSchema = z.object({
+  newEmail: emailField,
+  currentPassword: z.string().optional(),
+})
+
+export const confirmEmailChangeSchema = z.object({
+  token: z.string().trim().min(1, "Verification token is required"),
+})
+
 export type RegisterFormValues = z.infer<typeof registerSchema>
 export type LoginFormValues = z.infer<typeof loginSchema>
 export type VerifyEmailFormValues = z.infer<typeof verifyEmailSchema>
@@ -129,3 +145,6 @@ export type MagicLinkRequestFormValues = z.infer<typeof magicLinkRequestSchema>
 export type TotpCodeFormValues = z.infer<typeof totpCodeSchema>
 export type RenameDeviceFormValues = z.infer<typeof renameDeviceSchema>
 export type UpdatePasswordFormValues = z.infer<typeof updatePasswordSchema>
+export type ProfileFormValues = z.infer<typeof profileSchema>
+export type RequestEmailChangeFormValues = z.infer<typeof requestEmailChangeSchema>
+export type ConfirmEmailChangeFormValues = z.infer<typeof confirmEmailChangeSchema>

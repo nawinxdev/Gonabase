@@ -2,6 +2,7 @@ import { Request, Response, NextFunction, RequestHandler } from "express";
 import { ForbiddenError, UnauthorizedError } from "../utils/errors.js";
 import { TokenService } from "../services/token.service.js";
 import { ISessionRepository } from "../repositories/session.repository.js";
+import { IUserRepository } from "../repositories/user.repository.js";
 
 export function createAuthMiddleware(
   tokenService: TokenService,
@@ -11,7 +12,10 @@ export function createAuthMiddleware(
     try {
       const authHeader = req.headers.authorization;
       if (!authHeader || !authHeader.startsWith("Bearer ")) {
-        throw new UnauthorizedError("Missing or malformed authorization header", "MISSING_TOKEN");
+        throw new UnauthorizedError(
+          "Missing or malformed authorization header",
+          "MISSING_TOKEN",
+        );
       }
 
       const token = authHeader.slice(7).trim();
@@ -32,6 +36,7 @@ export function createAuthMiddleware(
         sessionId: payload.sid,
         email: payload.email,
         emailVerified: payload.emailVerified,
+        role: payload.role ?? "user",
       };
 
       next();
@@ -71,6 +76,7 @@ export function createOptionalAuthMiddleware(
           sessionId: payload.sid,
           email: payload.email,
           emailVerified: payload.emailVerified,
+          role: payload.role ?? "user",
         };
       }
     } catch {
@@ -97,3 +103,29 @@ export const requireVerifiedEmail: RequestHandler = (
 
   next();
 };
+
+export function createRequireAdminMiddleware(
+  userRepository: IUserRepository,
+): RequestHandler {
+  return async (req: Request, _res: Response, next: NextFunction): Promise<void> => {
+    if (!req.auth) {
+      next(new UnauthorizedError("Authentication required"));
+      return;
+    }
+
+    try {
+      const user = await userRepository.findById(req.auth.userId);
+      if (!user || user.status === "suspended") {
+        next(new ForbiddenError("Account is suspended", "ACCOUNT_SUSPENDED"));
+        return;
+      }
+      if (user.role !== "admin") {
+        next(new ForbiddenError("Administrator access required", "ADMIN_REQUIRED"));
+        return;
+      }
+      next();
+    } catch (error) {
+      next(error);
+    }
+  };
+}

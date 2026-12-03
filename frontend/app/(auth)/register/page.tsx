@@ -8,6 +8,7 @@ import { zodResolver } from "@hookform/resolvers/zod"
 import { toast } from "sonner"
 import { AlertCircleIcon } from "lucide-react"
 import { AuthShell } from "@/components/auth/auth-shell"
+import { OAuthButtons } from "@/components/auth/oauth-buttons"
 import { PasswordInput } from "@/components/auth/password-input"
 import { PublicOnlyRoute } from "@/components/auth/route-guards"
 import { useRegisterMutation } from "@/hooks/use-auth-queries"
@@ -97,11 +98,13 @@ export default function RegisterPage() {
           <CardHeader>
             <CardTitle className="text-xl">Create account</CardTitle>
             <CardDescription>
-              Register with your email and a strong password to get started.
+              Sign up with Google, GitHub, or your email and password.
             </CardDescription>
           </CardHeader>
 
-          <CardContent className="flex flex-col gap-4">
+          <CardContent className="flex flex-col gap-5">
+            <OAuthButtons mode="signup" disabled={isSubmitting} />
+
             {formError && (
               <Alert variant="destructive">
                 <AlertCircleIcon aria-hidden="true" />
@@ -189,7 +192,12 @@ export default function RegisterPage() {
                   )}
                 </Field>
 
-                <Button type="submit" className="w-full" disabled={isSubmitting}>
+                <Button
+                  type="submit"
+                  size="lg"
+                  className="w-full"
+                  disabled={isSubmitting}
+                >
                   {isSubmitting && <Spinner data-icon="inline-start" />}
                   {isSubmitting ? "Creating account..." : "Create account"}
                 </Button>

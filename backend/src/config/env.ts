@@ -28,6 +28,15 @@ const envSchema = z.object({
     .enum(["fatal", "error", "warn", "info", "debug", "trace", "silent"])
     .default("info"),
   TRUST_PROXY: z.coerce.number().int().min(0).max(5).default(0),
+  ADMIN_EMAILS: z
+    .string()
+    .default("")
+    .transform((s) =>
+      s
+        .split(",")
+        .map((e) => e.trim().toLowerCase())
+        .filter(Boolean),
+    ),
 
   DATABASE_URL: z
     .string()
@@ -103,7 +112,15 @@ function loadEnv(): Env {
     throw new Error("SMTP_HOST must be configured in production to avoid logging tokens");
   }
 
-  return parsed.data;
+  return {
+    ...parsed.data,
+    GOOGLE_REDIRECT_URI:
+      parsed.data.GOOGLE_REDIRECT_URI ??
+      `${parsed.data.APP_URL}/api/v1/auth/oauth/google/callback`,
+    GITHUB_REDIRECT_URI:
+      parsed.data.GITHUB_REDIRECT_URI ??
+      `${parsed.data.APP_URL}/api/v1/auth/oauth/github/callback`,
+  };
 }
 
 export const env: Env = loadEnv();

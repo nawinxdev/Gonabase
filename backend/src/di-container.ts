@@ -34,6 +34,7 @@ import { MfaService } from "./services/mfa.service.js";
 import { SessionService } from "./services/session.service.js";
 import { DeviceService } from "./services/device.service.js";
 import { UserService } from "./services/user.service.js";
+import { AdminService } from "./services/admin.service.js";
 import { AuthController } from "./controllers/auth.controller.js";
 import { OAuthController } from "./controllers/oauth.controller.js";
 import { PasswordlessController } from "./controllers/passwordless.controller.js";
@@ -41,9 +42,11 @@ import { MfaController } from "./controllers/mfa.controller.js";
 import { SessionController } from "./controllers/session.controller.js";
 import { DeviceController } from "./controllers/device.controller.js";
 import { UserController } from "./controllers/user.controller.js";
+import { AdminController } from "./controllers/admin.controller.js";
 import {
   createAuthMiddleware,
   createOptionalAuthMiddleware,
+  createRequireAdminMiddleware,
 } from "./middleware/auth.middleware.js";
 
 export interface AppContainer {
@@ -69,6 +72,7 @@ export interface AppContainer {
   sessionService: SessionService;
   deviceService: DeviceService;
   userService: UserService;
+  adminService: AdminService;
   authController: AuthController;
   oauthController: OAuthController;
   passwordlessController: PasswordlessController;
@@ -76,8 +80,10 @@ export interface AppContainer {
   sessionController: SessionController;
   deviceController: DeviceController;
   userController: UserController;
+  adminController: AdminController;
   authenticate: RequestHandler;
   optionalAuthenticate: RequestHandler;
+  requireAdmin: RequestHandler;
 }
 
 export interface ContainerOverrides {
@@ -191,6 +197,18 @@ export function createContainer(overrides: ContainerOverrides = {}): AppContaine
     sessionRepository,
     refreshTokenRepository,
     trustedDeviceRepository,
+    verificationTokenRepository,
+    tokenService,
+    emailService,
+    withTransaction,
+  );
+
+  const adminService = new AdminService(
+    userRepository,
+    oauthRepository,
+    sessionRepository,
+    refreshTokenRepository,
+    trustedDeviceRepository,
     withTransaction,
   );
 
@@ -201,12 +219,14 @@ export function createContainer(overrides: ContainerOverrides = {}): AppContaine
   const sessionController = new SessionController(sessionService);
   const deviceController = new DeviceController(deviceService);
   const userController = new UserController(userService, loginHistoryService);
+  const adminController = new AdminController(adminService);
 
   const authenticate = createAuthMiddleware(tokenService, sessionRepository);
   const optionalAuthenticate = createOptionalAuthMiddleware(
     tokenService,
     sessionRepository,
   );
+  const requireAdmin = createRequireAdminMiddleware(userRepository);
 
   return {
     db,
@@ -231,6 +251,7 @@ export function createContainer(overrides: ContainerOverrides = {}): AppContaine
     sessionService,
     deviceService,
     userService,
+    adminService,
     authController,
     oauthController,
     passwordlessController,
@@ -238,7 +259,9 @@ export function createContainer(overrides: ContainerOverrides = {}): AppContaine
     sessionController,
     deviceController,
     userController,
+    adminController,
     authenticate,
     optionalAuthenticate,
+    requireAdmin,
   };
 }

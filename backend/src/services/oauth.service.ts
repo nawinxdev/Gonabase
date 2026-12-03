@@ -164,6 +164,7 @@ export class OAuthService {
             name: profile.name,
             passwordHash: null,
             emailVerified: true,
+            role: env.ADMIN_EMAILS.includes(profile.email) ? "admin" : "user",
           },
           tx,
         );

@@ -1,11 +1,14 @@
 import axios, { AxiosError, InternalAxiosRequestConfig } from "axios"
 import type {
+  AdminUser,
+  AdminUsersPageData,
   ApiErrorResponse,
   ApiSuccessResponse,
   FieldError,
   LoginHistoryPageData,
   LoginHistoryStatus,
   LoginResponseData,
+  MetadataMap,
   MfaMethod,
   MfaStatusData,
   OAuthProvider,
@@ -15,6 +18,8 @@ import type {
   PublicUser,
   RefreshResponseData,
   TotpSetupData,
+  UserRole,
+  UserStatus,
 } from "@/types/auth"
 
 export const API_BASE_URL =
@@ -326,6 +331,111 @@ export const authApi = {
     const res = await apiClient.post<ApiSuccessResponse<null>>(
       "/api/v1/users/me/password",
       payload,
+    )
+    return res.data
+  },
+
+  async updateProfile(payload: {
+    name?: string | null
+    bio?: string | null
+    phone?: string | null
+    location?: string | null
+    publicMetadata?: MetadataMap
+  }) {
+    const res = await apiClient.patch<ApiSuccessResponse<{ user: PublicUser }>>(
+      "/api/v1/users/me",
+      payload,
+    )
+    return res.data
+  },
+
+  async uploadAvatar(dataUrl: string) {
+    const res = await apiClient.post<ApiSuccessResponse<{ user: PublicUser }>>(
+      "/api/v1/users/me/avatar",
+      { dataUrl },
+    )
+    return res.data
+  },
+
+  async removeAvatar() {
+    const res = await apiClient.delete<ApiSuccessResponse<{ user: PublicUser }>>(
+      "/api/v1/users/me/avatar",
+    )
+    return res.data
+  },
+
+  async requestEmailChange(payload: { newEmail: string; currentPassword?: string }) {
+    const res = await apiClient.post<ApiSuccessResponse<{ pendingEmail: string }>>(
+      "/api/v1/users/me/email",
+      payload,
+    )
+    return res.data
+  },
+
+  async confirmEmailChange(token: string) {
+    const res = await apiClient.post<ApiSuccessResponse<{ user: PublicUser }>>(
+      "/api/v1/users/me/email/confirm",
+      { token },
+    )
+    return res.data
+  },
+
+  async deleteAccount(payload: { password?: string; confirmation: "DELETE" }) {
+    const res = await apiClient.delete<ApiSuccessResponse<null>>("/api/v1/users/me", {
+      data: payload,
+    })
+    return res.data
+  },
+
+  async adminListUsers(params: {
+    search?: string
+    role?: UserRole
+    status?: UserStatus
+    sort?: "newest" | "oldest" | "email"
+    page: number
+    limit: number
+  }) {
+    const res = await apiClient.get<ApiSuccessResponse<AdminUsersPageData>>(
+      "/api/v1/admin/users",
+      { params },
+    )
+    return res.data
+  },
+
+  async adminUpdateUser(
+    userId: string,
+    payload: {
+      name?: string | null
+      role?: UserRole
+      publicMetadata?: MetadataMap
+      privateMetadata?: MetadataMap
+    },
+  ) {
+    const res = await apiClient.patch<ApiSuccessResponse<{ user: AdminUser }>>(
+      `/api/v1/admin/users/${encodeURIComponent(userId)}`,
+      payload,
+    )
+    return res.data
+  },
+
+  async adminSuspendUser(userId: string, reason: string) {
+    const res = await apiClient.post<ApiSuccessResponse<{ user: AdminUser }>>(
+      `/api/v1/admin/users/${encodeURIComponent(userId)}/suspend`,
+      { reason },
+    )
+    return res.data
+  },
+
+  async adminUnsuspendUser(userId: string) {
+    const res = await apiClient.post<ApiSuccessResponse<{ user: AdminUser }>>(
+      `/api/v1/admin/users/${encodeURIComponent(userId)}/unsuspend`,
+    )
+    return res.data
+  },
+
+  async adminDeleteUser(userId: string) {
+    const res = await apiClient.delete<ApiSuccessResponse<null>>(
+      `/api/v1/admin/users/${encodeURIComponent(userId)}`,
     )
     return res.data
   },
