@@ -8,6 +8,7 @@ import {
   CheckCircle2Icon,
   DatabaseIcon,
   HistoryIcon,
+  HomeIcon,
   LaptopIcon,
   LogOutIcon,
   ShieldCheckIcon,
@@ -98,9 +99,9 @@ function WorkspaceShellInner({
   const identityNavItems = [
     {
       title: "Profile",
-      href: "/",
+      href: "/profile",
       icon: UserIcon,
-      isActive: pathname === "/",
+      isActive: pathname === "/profile",
     },
     {
       title: "Security & MFA",
@@ -129,7 +130,7 @@ function WorkspaceShellInner({
         <SidebarHeader>
           <SidebarMenu>
             <SidebarMenuItem>
-              <SidebarMenuButton size="lg" asChild tooltip="GoNaBase">
+              <SidebarMenuButton size="lg" asChild tooltip="GoNaBase Home">
                 <Link href="/">
                   <span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-primary text-primary-foreground">
                     <DatabaseIcon className="size-4" aria-hidden="true" />
@@ -147,6 +148,21 @@ function WorkspaceShellInner({
         </SidebarHeader>
 
         <SidebarContent>
+          <SidebarGroup>
+            <SidebarGroupContent>
+              <SidebarMenu>
+                <SidebarMenuItem>
+                  <SidebarMenuButton asChild isActive={pathname === "/"} tooltip="Home">
+                    <Link href="/">
+                      <HomeIcon />
+                      <span>Home</span>
+                    </Link>
+                  </SidebarMenuButton>
+                </SidebarMenuItem>
+              </SidebarMenu>
+            </SidebarGroupContent>
+          </SidebarGroup>
+
           <SidebarGroup>
             <SidebarGroupLabel>Identity &amp; Security</SidebarGroupLabel>
             <SidebarGroupContent>
@@ -198,47 +214,24 @@ function WorkspaceShellInner({
         <SidebarFooter>
           <SidebarMenu>
             <SidebarMenuItem>
-              <div className="flex items-center gap-2.5 rounded-lg border bg-card p-2 group-data-[collapsible=icon]:justify-center group-data-[collapsible=icon]:border-0 group-data-[collapsible=icon]:bg-transparent group-data-[collapsible=icon]:p-0">
-                <Avatar className="size-8 shrink-0">
-                  {user.avatarUrl && (
-                    <AvatarImage src={user.avatarUrl} alt={user.name || user.email} />
-                  )}
-                  <AvatarFallback className="bg-accent text-xs font-medium text-accent-foreground">
-                    {getInitials(user.name, user.email)}
-                  </AvatarFallback>
-                </Avatar>
-                <div className="flex min-w-0 flex-1 flex-col group-data-[collapsible=icon]:hidden">
-                  <span className="truncate text-xs font-medium">
-                    {user.name || user.email}
-                  </span>
-                  <span className="truncate text-xs text-muted-foreground">
-                    {user.email}
-                  </span>
-                </div>
-              </div>
-            </SidebarMenuItem>
-
-            <SidebarMenuItem className="flex items-center gap-2 pt-1 group-data-[collapsible=icon]:flex-col">
-              <div className="group-data-[collapsible=icon]:hidden">
-                <ThemeToggle />
-              </div>
-              <Button
-                variant="outline"
-                size="sm"
-                className="flex-1 group-data-[collapsible=icon]:size-8 group-data-[collapsible=icon]:p-0"
-                onClick={() => void handleSignOut()}
-                disabled={logoutMutation.isPending}
-                aria-label="Sign out"
-              >
-                {logoutMutation.isPending ? (
-                  <Spinner data-icon="inline-start" />
-                ) : (
-                  <LogOutIcon data-icon="inline-start" />
-                )}
-                <span className="group-data-[collapsible=icon]:hidden">
-                  {logoutMutation.isPending ? "Signing out..." : "Sign out"}
-                </span>
-              </Button>
+              <SidebarMenuButton size="lg" asChild tooltip={user.name || user.email}>
+                <Link href="/profile">
+                  <Avatar className="size-8 shrink-0">
+                    {user.avatarUrl && (
+                      <AvatarImage src={user.avatarUrl} alt={user.name || user.email} />
+                    )}
+                    <AvatarFallback className="bg-accent text-xs font-medium text-accent-foreground">
+                      {getInitials(user.name, user.email)}
+                    </AvatarFallback>
+                  </Avatar>
+                  <div className="grid flex-1 text-left text-xs leading-tight">
+                    <span className="truncate font-medium">
+                      {user.name || user.email}
+                    </span>
+                    <span className="truncate text-muted-foreground">{user.email}</span>
+                  </div>
+                </Link>
+              </SidebarMenuButton>
             </SidebarMenuItem>
           </SidebarMenu>
         </SidebarFooter>
@@ -281,18 +274,17 @@ function WorkspaceShellInner({
             </Badge>
             <ThemeToggle />
             <Button
-              variant="ghost"
+              variant="outline"
               size="sm"
               onClick={() => void handleSignOut()}
               disabled={logoutMutation.isPending}
-              className="hidden sm:inline-flex"
             >
               {logoutMutation.isPending ? (
                 <Spinner data-icon="inline-start" />
               ) : (
                 <LogOutIcon data-icon="inline-start" />
               )}
-              Sign out
+              {logoutMutation.isPending ? "Signing out..." : "Sign out"}
             </Button>
           </div>
         </header>
