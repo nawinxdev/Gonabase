@@ -59,7 +59,7 @@ export default function RegisterPage() {
         password: values.password,
         ...(values.name && values.name.length > 0 ? { name: values.name } : {}),
       })
-      toast.success("Account created. Verify your email to sign in.")
+      toast.success("Account created. Check your email for the verification link.")
       router.push(`/verify-email?email=${encodeURIComponent(res.data.user.email)}`)
     } catch (err) {
       if (err instanceof ApiClientError) {

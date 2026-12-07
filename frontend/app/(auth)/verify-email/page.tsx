@@ -6,7 +6,7 @@ import { useRouter, useSearchParams } from "next/navigation"
 import { useForm } from "react-hook-form"
 import { zodResolver } from "@hookform/resolvers/zod"
 import { toast } from "sonner"
-import { AlertCircleIcon, CheckCircle2Icon, MailIcon } from "lucide-react"
+import { CheckCircle2Icon, MailCheckIcon, MailIcon } from "lucide-react"
 import { AuthShell } from "@/components/auth/auth-shell"
 import {
   useResendVerificationMutation,
@@ -15,11 +15,8 @@ import {
 import { ApiClientError } from "@/lib/api"
 import {
   resendVerificationSchema,
-  verifyEmailSchema,
   type ResendVerificationFormValues,
-  type VerifyEmailFormValues,
 } from "@/schemas/auth.schemas"
-import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
 import {
   Card,
@@ -31,7 +28,6 @@ import {
 } from "@/components/ui/card"
 import {
   Field,
-  FieldDescription,
   FieldError,
   FieldGroup,
   FieldLabel,
@@ -52,13 +48,7 @@ function VerifyEmailContent() {
   const resendMutation = useResendVerificationMutation()
 
   const [verified, setVerified] = React.useState(false)
-  const [formError, setFormError] = React.useState<string | null>(null)
   const autoVerifyTriggered = React.useRef(false)
-
-  const verifyForm = useForm<VerifyEmailFormValues>({
-    resolver: zodResolver(verifyEmailSchema),
-    defaultValues: { token: initialToken },
-  })
 
   const resendForm = useForm<ResendVerificationFormValues>({
     resolver: zodResolver(resendVerificationSchema),
@@ -67,7 +57,6 @@ function VerifyEmailContent() {
 
   const submitToken = React.useCallback(
     async (rawToken: string) => {
-      setFormError(null)
       try {
         await verifyMutation.mutateAsync(rawToken)
         setVerified(true)
@@ -76,8 +65,7 @@ function VerifyEmailContent() {
         const message =
           err instanceof ApiClientError
             ? err.message
-            : "Verification failed. Request a new token."
-        setFormError(message)
+            : "Verification failed. Request a new link."
         toast.error(message)
       }
     },
@@ -90,10 +78,6 @@ function VerifyEmailContent() {
       void submitToken(initialToken)
     }
   }, [initialToken, submitToken])
-
-  async function onVerifySubmit(values: VerifyEmailFormValues) {
-    await submitToken(values.token)
-  }
 
   async function onResendSubmit(values: ResendVerificationFormValues) {
     try {
@@ -113,78 +97,37 @@ function VerifyEmailContent() {
   return (
     <Card>
       <CardHeader>
-        <CardTitle className="text-xl">Verify your email</CardTitle>
+        <CardTitle className="flex items-center gap-2 text-xl">
+          {verified ? (
+            <CheckCircle2Icon className="size-5 text-primary" aria-hidden="true" />
+          ) : (
+            <MailCheckIcon className="size-5 text-primary" aria-hidden="true" />
+          )}
+          {verified ? "Email verified" : "Check your inbox"}
+        </CardTitle>
         <CardDescription>
           {verified
-            ? "Your email address is confirmed."
-            : "Paste the verification token from your email or backend terminal log."}
+            ? "Your email address is confirmed and your account is active."
+            : initialToken
+              ? "Confirming your verification link..."
+              : initialEmail
+                ? `We sent a verification link to ${initialEmail}. Click the link in that email to activate your account.`
+                : "Click the verification link sent to your email address to activate your account."}
         </CardDescription>
       </CardHeader>
 
       <CardContent className="flex flex-col gap-5">
         {verified ? (
-          <div className="flex flex-col gap-4">
-            <Alert>
-              <CheckCircle2Icon aria-hidden="true" />
-              <AlertTitle>Verification complete</AlertTitle>
-              <AlertDescription>
-                Your GoNaBase account is active. Sign in with your email and password.
-              </AlertDescription>
-            </Alert>
-            <Button className="w-full" onClick={() => router.push("/login")}>
-              Sign in
-            </Button>
+          <Button className="w-full" onClick={() => router.push("/login")}>
+            Sign in
+          </Button>
+        ) : initialToken && verifyMutation.isPending ? (
+          <div className="flex items-center justify-center gap-2 py-4 text-sm text-muted-foreground">
+            <Spinner />
+            <span>Verifying your email...</span>
           </div>
         ) : (
           <>
-            {formError && (
-              <Alert variant="destructive">
-                <AlertCircleIcon aria-hidden="true" />
-                <AlertTitle>Verification failed</AlertTitle>
-                <AlertDescription>{formError}</AlertDescription>
-              </Alert>
-            )}
-
-            <form onSubmit={verifyForm.handleSubmit(onVerifySubmit)} noValidate>
-              <FieldGroup>
-                <Field
-                  data-invalid={
-                    Boolean(verifyForm.formState.errors.token) || undefined
-                  }
-                >
-                  <FieldLabel htmlFor="verify-token">Verification token</FieldLabel>
-                  <Input
-                    id="verify-token"
-                    type="text"
-                    placeholder="Paste verification token"
-                    aria-invalid={
-                      Boolean(verifyForm.formState.errors.token) || undefined
-                    }
-                    disabled={verifyMutation.isPending}
-                    className="font-mono text-xs"
-                    {...verifyForm.register("token")}
-                  />
-                  <FieldDescription>
-                    In development mode, copy the token printed in the backend terminal.
-                  </FieldDescription>
-                  {verifyForm.formState.errors.token && (
-                    <FieldError>
-                      {verifyForm.formState.errors.token.message}
-                    </FieldError>
-                  )}
-                </Field>
-
-                <Button
-                  type="submit"
-                  className="w-full"
-                  disabled={verifyMutation.isPending}
-                >
-                  {verifyMutation.isPending && <Spinner data-icon="inline-start" />}
-                  {verifyMutation.isPending ? "Verifying..." : "Verify email"}
-                </Button>
-              </FieldGroup>
-            </form>
-
             <Separator />
 
             <form onSubmit={resendForm.handleSubmit(onResendSubmit)} noValidate>
@@ -194,7 +137,9 @@ function VerifyEmailContent() {
                     Boolean(resendForm.formState.errors.email) || undefined
                   }
                 >
-                  <FieldLabel htmlFor="resend-email">Need a new link?</FieldLabel>
+                  <FieldLabel htmlFor="resend-email">
+                    Didn&apos;t receive the email?
+                  </FieldLabel>
                   <Input
                     id="resend-email"
                     type="email"
@@ -222,7 +167,7 @@ function VerifyEmailContent() {
                   {resendMutation.isPending ? (
                     <Spinner data-icon="inline-start" />
                   ) : (
-                    <MailIcon data-icon="inline-start" />
+                    <MailIcon data-icon="inline-start" aria-hidden="true" />
                   )}
                   {resendMutation.isPending
                     ? "Sending..."
