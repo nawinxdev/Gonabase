@@ -639,10 +639,22 @@ function AnalyticsTab({ appId }: { appId: string }) {
 
           <Card>
             <CardHeader>
-              <CardTitle className="flex items-center gap-2 text-base">
-                <BarChart3Icon className="size-4 text-primary" aria-hidden="true" />
-                Request volume
-              </CardTitle>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <CardTitle className="flex items-center gap-2 text-base">
+                  <BarChart3Icon className="size-4 text-primary" aria-hidden="true" />
+                  Request volume
+                </CardTitle>
+                <div className="flex items-center gap-3 text-xs text-muted-foreground">
+                  <span className="inline-flex items-center gap-1.5">
+                    <span className="size-2.5 rounded-xs bg-primary/80" aria-hidden="true" />
+                    Success
+                  </span>
+                  <span className="inline-flex items-center gap-1.5">
+                    <span className="size-2.5 rounded-xs bg-destructive/80" aria-hidden="true" />
+                    Errors
+                  </span>
+                </div>
+              </div>
             </CardHeader>
             <CardContent>
               {data.buckets.length === 0 ? (
@@ -650,23 +662,39 @@ function AnalyticsTab({ appId }: { appId: string }) {
                   No API requests recorded in this time window yet.
                 </p>
               ) : (
-                <div className="flex h-36 items-end gap-2 pt-2">
+                <div className="flex h-44 items-end gap-2 overflow-x-auto pt-2">
                   {data.buckets.map((b) => {
                     const heightPct = Math.max(8, Math.round((b.total / maxBucket) * 100))
+                    const errPct =
+                      b.total > 0 ? Math.round((b.errors / b.total) * 100) : 0
+                    const dateLabel = new Date(b.bucket).toLocaleDateString(undefined, {
+                      month: "short",
+                      day: "numeric",
+                    })
                     return (
                       <div
                         key={b.bucket}
-                        className="flex flex-1 flex-col items-center gap-1"
-                        title={`${new Date(b.bucket).toLocaleString()}: ${b.total} requests (${b.errors} errors)`}
+                        className="flex min-w-10 flex-1 flex-col items-center gap-1"
+                        aria-label={`${dateLabel}: ${b.total} total requests, ${b.errors} errors`}
                       >
-                        <div className="flex w-full items-end justify-center h-28">
+                        <span className="text-[10px] font-medium text-foreground">
+                          {b.total}
+                        </span>
+                        <div className="flex h-28 w-full items-end justify-center">
                           <div
-                            className="w-full max-w-8 rounded-t bg-primary/80 transition-all"
+                            className="flex w-full max-w-8 flex-col justify-end overflow-hidden rounded-t bg-primary/80 transition-all"
                             style={{ height: `${heightPct}%` }}
-                          />
+                          >
+                            {errPct > 0 && (
+                              <div
+                                className="w-full bg-destructive/85"
+                                style={{ height: `${errPct}%` }}
+                              />
+                            )}
+                          </div>
                         </div>
                         <span className="text-[10px] text-muted-foreground">
-                          {b.total}
+                          {dateLabel}
                         </span>
                       </div>
                     )

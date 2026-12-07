@@ -134,9 +134,10 @@ export function OrgSwitcher({ enabled }: { enabled: boolean }) {
                   <button
                     key={item.organization.id}
                     type="button"
+                    aria-current={isActive ? "true" : undefined}
                     onClick={() => void handleSwitch(item.organization.id)}
                     disabled={switchMutation.isPending}
-                    className={`flex w-full items-center gap-3 rounded-lg border px-3 py-2.5 text-left transition-colors hover:bg-accent/60 focus-visible:outline-2 focus-visible:outline-ring ${
+                    className={`flex min-h-11 w-full items-center gap-3 rounded-lg border px-3 py-2.5 text-left transition-colors hover:bg-accent/60 focus-visible:outline-2 focus-visible:outline-ring ${
                       isActive ? "border-primary/50 bg-accent/40" : "border-border"
                     }`}
                   >

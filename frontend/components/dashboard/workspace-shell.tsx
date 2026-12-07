@@ -188,7 +188,7 @@ function WorkspaceShellInner({
               </SidebarMenuButton>
             </SidebarMenuItem>
           </SidebarMenu>
-          <Separator className="my-1" />
+          <Separator className="my-1 group-data-[collapsible=icon]:hidden" />
           <OrgSwitcher enabled={isAuthenticated} />
         </SidebarHeader>
 
@@ -330,47 +330,27 @@ function WorkspaceShellInner({
       </Sidebar>
 
       <SidebarInset>
-        <header className="sticky top-0 z-20 flex h-14 shrink-0 items-center justify-between gap-4 border-b bg-background/95 px-4 backdrop-blur-xs sm:px-6">
-          <div className="flex items-center gap-3">
-            <SidebarTrigger className="-ml-1" />
-            <Separator orientation="vertical" className="h-4" />
-            <Breadcrumb>
-              <BreadcrumbList>
-                <BreadcrumbItem className="hidden sm:inline-flex">
+        <header className="sticky top-0 z-20 flex h-14 shrink-0 items-center justify-between gap-3 border-b bg-background/95 px-4 backdrop-blur-xs sm:px-6">
+          <div className="flex min-w-0 items-center gap-2.5 sm:gap-3">
+            <SidebarTrigger className="-ml-1 shrink-0" />
+            <Separator orientation="vertical" className="h-4 shrink-0" />
+            <Breadcrumb className="min-w-0">
+              <BreadcrumbList className="flex-nowrap">
+                <BreadcrumbItem className="hidden shrink-0 sm:inline-flex">
                   <BreadcrumbLink asChild>
                     <Link href="/">{section}</Link>
                   </BreadcrumbLink>
                 </BreadcrumbItem>
-                <BreadcrumbSeparator className="hidden sm:inline-flex" />
-                <BreadcrumbItem>
-                  <BreadcrumbPage>{title}</BreadcrumbPage>
+                <BreadcrumbSeparator className="hidden shrink-0 sm:inline-flex" />
+                <BreadcrumbItem className="min-w-0">
+                  <BreadcrumbPage className="truncate">{title}</BreadcrumbPage>
                 </BreadcrumbItem>
               </BreadcrumbList>
             </Breadcrumb>
           </div>
 
-          <div className="flex items-center gap-2.5">
-            <SidebarGroup>
-            <SidebarGroupLabel>Developer Platform</SidebarGroupLabel>
-            <SidebarGroupContent>
-              <SidebarMenu>
-                <SidebarMenuItem>
-                  <SidebarMenuButton
-                    asChild
-                    isActive={pathname.startsWith("/developer")}
-                    tooltip="Applications & Keys"
-                  >
-                    <Link href="/developer/apps">
-                      <Code2Icon />
-                      <span>Applications &amp; Keys</span>
-                    </Link>
-                  </SidebarMenuButton>
-                </SidebarMenuItem>
-              </SidebarMenu>
-            </SidebarGroupContent>
-          </SidebarGroup>
-
-          {user.role === "admin" && (
+          <div className="flex shrink-0 items-center gap-2">
+            {user.role === "admin" && (
               <Badge variant="default" className="hidden sm:inline-flex">
                 Admin
               </Badge>
@@ -379,22 +359,25 @@ function WorkspaceShellInner({
               variant={user.emailVerified ? "secondary" : "destructive"}
               className="hidden md:inline-flex"
             >
-              <CheckCircle2Icon data-icon="inline-start" />
+              <CheckCircle2Icon data-icon="inline-start" aria-hidden="true" />
               {user.emailVerified ? "Verified" : "Unverified"}
             </Badge>
             <ThemeToggle />
             <Button
               variant="outline"
               size="sm"
+              aria-label="Sign out"
               onClick={() => void handleSignOut()}
               disabled={logoutMutation.isPending}
             >
               {logoutMutation.isPending ? (
                 <Spinner data-icon="inline-start" />
               ) : (
-                <LogOutIcon data-icon="inline-start" />
+                <LogOutIcon data-icon="inline-start" aria-hidden="true" />
               )}
-              {logoutMutation.isPending ? "Signing out..." : "Sign out"}
+              <span className="hidden sm:inline">
+                {logoutMutation.isPending ? "Signing out..." : "Sign out"}
+              </span>
             </Button>
           </div>
         </header>
