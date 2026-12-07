@@ -72,6 +72,7 @@ const envSchema = z.object({
   GITHUB_REDIRECT_URI: z.string().optional().transform((v) => (v && v.trim() ? v.trim() : undefined)),
 
   COOKIE_SECURE: booleanFromString.default(false),
+  COOKIE_SAME_SITE: z.enum(["lax", "strict", "none"]).optional(),
   COOKIE_DOMAIN: z.string().optional().transform((v) => (v && v.trim() ? v.trim() : undefined)),
   REFRESH_COOKIE_NAME: z.string().min(1).default("gonabase_refresh_token"),
   TRUSTED_DEVICE_COOKIE_NAME: z.string().min(1).default("gonabase_trusted_device"),
@@ -84,7 +85,28 @@ const envSchema = z.object({
   SMTP_PASS: z.string().optional().transform((v) => (v && v.trim() ? v.trim() : undefined)),
 });
 
-export type Env = z.infer<typeof envSchema>;
+export type Env = Omit<z.infer<typeof envSchema>, "COOKIE_SAME_SITE"> & {
+  COOKIE_SAME_SITE: "lax" | "strict" | "none";
+};
+
+function resolveCookieSameSite(
+  configured: "lax" | "strict" | "none" | undefined,
+  nodeEnv: string,
+  appUrl: string,
+  clientUrl: string,
+): "lax" | "strict" | "none" {
+  if (configured) return configured;
+  if (nodeEnv === "production") {
+    try {
+      if (new URL(appUrl).origin !== new URL(clientUrl).origin) {
+        return "none";
+      }
+    } catch {
+      // Fallback to lax if URLs cannot be compared
+    }
+  }
+  return "lax";
+}
 
 function loadEnv(): Env {
   const parsed = envSchema.safeParse(process.env);
@@ -115,6 +137,12 @@ function loadEnv(): Env {
 
   return {
     ...parsed.data,
+    COOKIE_SAME_SITE: resolveCookieSameSite(
+      parsed.data.COOKIE_SAME_SITE,
+      parsed.data.NODE_ENV,
+      parsed.data.APP_URL,
+      parsed.data.CLIENT_URL,
+    ),
     GOOGLE_REDIRECT_URI:
       parsed.data.GOOGLE_REDIRECT_URI ??
       `${parsed.data.APP_URL}/api/v1/auth/oauth/google/callback`,

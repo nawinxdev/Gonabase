@@ -20,12 +20,35 @@ export interface DatabaseClient {
   close(): Promise<void>;
 }
 
+function shouldUseSsl(connectionString: string): boolean {
+  try {
+    const parsed = new URL(connectionString);
+    const sslMode = parsed.searchParams.get("sslmode")?.toLowerCase();
+    if (sslMode === "disable") return false;
+    if (sslMode === "require" || sslMode === "verify-ca" || sslMode === "verify-full") {
+      return true;
+    }
+    const host = parsed.hostname.toLowerCase();
+    return (
+      host !== "localhost" &&
+      host !== "127.0.0.1" &&
+      host !== "::1" &&
+      host !== "postgres" &&
+      host !== "gonabase-postgres"
+    );
+  } catch {
+    return connectionString.includes("sslmode=require");
+  }
+}
+
 export function createDatabase(connectionString: string = env.DATABASE_URL): DatabaseClient {
+  const useSsl = shouldUseSsl(connectionString);
   const pool = new Pool({
     connectionString,
     max: env.DB_POOL_MAX,
     idleTimeoutMillis: 30_000,
-    connectionTimeoutMillis: 5_000,
+    connectionTimeoutMillis: 10_000,
+    ...(useSsl ? { ssl: { rejectUnauthorized: false } } : {}),
   });
 
   pool.on("error", (err) => {
