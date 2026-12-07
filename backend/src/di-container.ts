@@ -44,6 +44,20 @@ import { DeviceController } from "./controllers/device.controller.js";
 import { UserController } from "./controllers/user.controller.js";
 import { AdminController } from "./controllers/admin.controller.js";
 import {
+  OrganizationRepository,
+  IOrganizationRepository,
+} from "./repositories/organization.repository.js";
+import { OrganizationService } from "./services/organization.service.js";
+import { OrganizationController } from "./controllers/organization.controller.js";
+import { createRequireOrgMemberMiddleware } from "./middleware/organization.middleware.js";
+import {
+  ApplicationRepository,
+  IApplicationRepository,
+} from "./repositories/application.repository.js";
+import { DeveloperService } from "./services/developer.service.js";
+import { DeveloperController } from "./controllers/developer.controller.js";
+import { createRequireDeveloperMiddleware } from "./middleware/developer.middleware.js";
+import {
   createAuthMiddleware,
   createOptionalAuthMiddleware,
   createRequireAdminMiddleware,
@@ -61,6 +75,8 @@ export interface AppContainer {
   mfaRepository: IMfaRepository;
   trustedDeviceRepository: ITrustedDeviceRepository;
   loginHistoryRepository: ILoginHistoryRepository;
+  organizationRepository?: IOrganizationRepository;
+  applicationRepository?: IApplicationRepository;
   tokenService: TokenService;
   emailService: IEmailService;
   oauthClient: IOAuthProviderClient;
@@ -73,6 +89,8 @@ export interface AppContainer {
   deviceService: DeviceService;
   userService: UserService;
   adminService: AdminService;
+  organizationService?: OrganizationService;
+  developerService?: DeveloperService;
   authController: AuthController;
   oauthController: OAuthController;
   passwordlessController: PasswordlessController;
@@ -81,9 +99,13 @@ export interface AppContainer {
   deviceController: DeviceController;
   userController: UserController;
   adminController: AdminController;
+  organizationController?: OrganizationController;
+  developerController?: DeveloperController;
   authenticate: RequestHandler;
   optionalAuthenticate: RequestHandler;
   requireAdmin: RequestHandler;
+  requireOrgMember?: RequestHandler;
+  requireDeveloper: RequestHandler;
 }
 
 export interface ContainerOverrides {
@@ -96,6 +118,8 @@ export interface ContainerOverrides {
   mfaRepository?: IMfaRepository;
   trustedDeviceRepository?: ITrustedDeviceRepository;
   loginHistoryRepository?: ILoginHistoryRepository;
+  organizationRepository?: IOrganizationRepository;
+  applicationRepository?: IApplicationRepository;
   tokenService?: TokenService;
   emailService?: IEmailService;
   oauthClient?: IOAuthProviderClient;
@@ -128,6 +152,10 @@ export function createContainer(overrides: ContainerOverrides = {}): AppContaine
     overrides.trustedDeviceRepository ?? new TrustedDeviceRepository(db!);
   const loginHistoryRepository =
     overrides.loginHistoryRepository ?? new LoginHistoryRepository(db!);
+  const organizationRepository =
+    overrides.organizationRepository ?? (db ? new OrganizationRepository(db) : undefined);
+  const applicationRepository =
+    overrides.applicationRepository ?? (db ? new ApplicationRepository(db) : undefined);
 
   const tokenService = overrides.tokenService ?? new TokenService();
   const emailService = overrides.emailService ?? createEmailService();
@@ -147,6 +175,7 @@ export function createContainer(overrides: ContainerOverrides = {}): AppContaine
     oauthRepository,
     mfaRepository,
     trustedDeviceRepository,
+    organizationRepository,
     tokenService,
     emailService,
     loginHistoryService,
@@ -212,6 +241,27 @@ export function createContainer(overrides: ContainerOverrides = {}): AppContaine
     withTransaction,
   );
 
+  const organizationService = organizationRepository
+    ? new OrganizationService({
+        organizationRepository,
+        userRepository,
+        sessionRepository,
+        tokenService,
+        emailService,
+        withTransaction,
+      })
+    : undefined;
+
+  const developerService = applicationRepository
+    ? new DeveloperService({
+        applicationRepository,
+        userRepository,
+        authService,
+        tokenService,
+        withTransaction,
+      })
+    : undefined;
+
   const authController = new AuthController(authService);
   const oauthController = new OAuthController(oauthService);
   const passwordlessController = new PasswordlessController(passwordlessService);
@@ -220,6 +270,18 @@ export function createContainer(overrides: ContainerOverrides = {}): AppContaine
   const deviceController = new DeviceController(deviceService);
   const userController = new UserController(userService, loginHistoryService);
   const adminController = new AdminController(adminService);
+  const organizationController = organizationService
+    ? new OrganizationController(organizationService)
+    : undefined;
+  const developerController =
+    developerService && applicationRepository
+      ? new DeveloperController(
+          developerService,
+          applicationRepository,
+          userRepository,
+          tokenService,
+        )
+      : undefined;
 
   const authenticate = createAuthMiddleware(tokenService, sessionRepository);
   const optionalAuthenticate = createOptionalAuthMiddleware(
@@ -227,6 +289,11 @@ export function createContainer(overrides: ContainerOverrides = {}): AppContaine
     sessionRepository,
   );
   const requireAdmin = createRequireAdminMiddleware(userRepository);
+  const requireDeveloper = createRequireDeveloperMiddleware(userRepository);
+  const requireOrgMember =
+    organizationRepository && organizationService
+      ? createRequireOrgMemberMiddleware(organizationRepository, organizationService)
+      : undefined;
 
   return {
     db,
@@ -240,6 +307,8 @@ export function createContainer(overrides: ContainerOverrides = {}): AppContaine
     mfaRepository,
     trustedDeviceRepository,
     loginHistoryRepository,
+    organizationRepository,
+    applicationRepository,
     tokenService,
     emailService,
     oauthClient,
@@ -252,6 +321,8 @@ export function createContainer(overrides: ContainerOverrides = {}): AppContaine
     deviceService,
     userService,
     adminService,
+    organizationService,
+    developerService,
     authController,
     oauthController,
     passwordlessController,
@@ -260,8 +331,12 @@ export function createContainer(overrides: ContainerOverrides = {}): AppContaine
     deviceController,
     userController,
     adminController,
+    organizationController,
+    developerController,
     authenticate,
     optionalAuthenticate,
     requireAdmin,
+    requireOrgMember,
+    requireDeveloper,
   };
 }

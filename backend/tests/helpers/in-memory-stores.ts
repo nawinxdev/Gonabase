@@ -39,8 +39,37 @@ import {
   PaginatedLoginHistory,
   RecordLoginHistoryParams,
 } from "../../src/repositories/login-history.repository.js";
-import { IEmailService } from "../../src/services/email.service.js";
+import { IEmailService, OrgInvitationEmailParams } from "../../src/services/email.service.js";
 import {
+  AddMemberParams,
+  CreateInvitationParams,
+  CreateOrganizationParams,
+  FindActivityParams,
+  IOrganizationRepository,
+  PaginatedActivityLogs,
+  RecordActivityParams,
+  UpdateOrganizationParams,
+  UserMembershipRow,
+} from "../../src/repositories/organization.repository.js";
+import {
+  CreateApiKeyParams,
+  CreateApplicationParams,
+  FindAppAuthEventsParams,
+  IApplicationRepository,
+  PaginatedAppAuthEvents,
+  RecordApiUsageParams,
+  RecordAppAuthEventParams,
+  UpdateApplicationParams,
+} from "../../src/repositories/application.repository.js";
+import {
+  ApiKeyType,
+  ApplicationApiKeyEntity,
+  ApplicationAuthEventEntity,
+  ApplicationEntity,
+  ApplicationUsageAnalytics,
+  ConfigurableOrgRole,
+  DEFAULT_APPLICATION_SETTINGS,
+  DEFAULT_ORG_ROLE_PERMISSIONS,
   LoginHistoryEntity,
   MfaChallengeEntity,
   MfaRecoveryCodeEntity,
@@ -48,6 +77,16 @@ import {
   OAuthExchangeCodeEntity,
   OAuthProvider,
   OAuthStateEntity,
+  OrgPermission,
+  OrgRole,
+  OrganizationActivityLogEntity,
+  OrganizationActivityLogWithActor,
+  OrganizationEntity,
+  OrganizationInvitationEntity,
+  OrganizationInvitationStatus,
+  OrganizationInvitationWithDetails,
+  OrganizationMemberEntity,
+  OrganizationMemberWithUser,
   RefreshTokenEntity,
   SessionEntity,
   TrustedDeviceEntity,
@@ -97,6 +136,9 @@ export class InMemoryUserRepository implements IUserRepository {
       pending_email: null,
       public_metadata: {},
       private_metadata: {},
+      is_developer: params.isDeveloper ?? false,
+      developer_company: params.developerCompany ?? null,
+      developer_onboarded_at: params.isDeveloper ? now : null,
       created_at: now,
       updated_at: now,
     };
@@ -317,6 +359,24 @@ export class InMemoryUserRepository implements IUserRepository {
     user.updated_at = new Date();
     return { ...user };
   }
+
+  async setDeveloperStatus(
+    userId: string,
+    isDeveloper: boolean,
+    companyName?: string | null,
+  ): Promise<UserEntity | null> {
+    const user = this.users.get(userId);
+    if (!user) return null;
+    user.is_developer = isDeveloper;
+    if (companyName !== undefined && companyName !== null) {
+      user.developer_company = companyName;
+    }
+    user.developer_onboarded_at = isDeveloper
+      ? user.developer_onboarded_at ?? new Date()
+      : null;
+    user.updated_at = new Date();
+    return { ...user };
+  }
 }
 
 export class InMemorySessionRepository implements ISessionRepository {
@@ -335,6 +395,7 @@ export class InMemorySessionRepository implements ISessionRepository {
       os: params.os ?? null,
       device_type: params.deviceType ?? null,
       trusted_device_id: params.trustedDeviceId ?? null,
+      active_organization_id: params.activeOrganizationId ?? null,
       expires_at: params.expiresAt,
       revoked_at: null,
       last_used_at: now,
@@ -410,6 +471,27 @@ export class InMemorySessionRepository implements ISessionRepository {
     }
     return count;
   }
+
+  async updateActiveOrganization(
+    sessionId: string,
+    organizationId: string | null,
+  ): Promise<void> {
+    const session = this.sessions.get(sessionId);
+    if (session) {
+      session.active_organization_id = organizationId;
+    }
+  }
+
+  async clearActiveOrganizationForOrgUsers(
+    organizationId: string,
+    userIds?: string[],
+  ): Promise<void> {
+    for (const session of this.sessions.values()) {
+      if (session.active_organization_id !== organizationId) continue;
+      if (userIds && userIds.length > 0 && !userIds.includes(session.user_id)) continue;
+      session.active_organization_id = null;
+    }
+  }
 }
 
 export class InMemoryRefreshTokenRepository implements IRefreshTokenRepository {
@@ -472,6 +554,27 @@ export class InMemoryRefreshTokenRepository implements IRefreshTokenRepository {
       }
     }
     return count;
+  }
+
+  async updateActiveOrganization(
+    sessionId: string,
+    organizationId: string | null,
+  ): Promise<void> {
+    const session = this.sessions.get(sessionId);
+    if (session) {
+      session.active_organization_id = organizationId;
+    }
+  }
+
+  async clearActiveOrganizationForOrgUsers(
+    organizationId: string,
+    userIds?: string[],
+  ): Promise<void> {
+    for (const session of this.sessions.values()) {
+      if (session.active_organization_id !== organizationId) continue;
+      if (userIds && userIds.length > 0 && !userIds.includes(session.user_id)) continue;
+      session.active_organization_id = null;
+    }
   }
 }
 
@@ -883,6 +986,27 @@ export class InMemoryTrustedDeviceRepository implements ITrustedDeviceRepository
     }
     return count;
   }
+
+  async updateActiveOrganization(
+    sessionId: string,
+    organizationId: string | null,
+  ): Promise<void> {
+    const session = this.sessions.get(sessionId);
+    if (session) {
+      session.active_organization_id = organizationId;
+    }
+  }
+
+  async clearActiveOrganizationForOrgUsers(
+    organizationId: string,
+    userIds?: string[],
+  ): Promise<void> {
+    for (const session of this.sessions.values()) {
+      if (session.active_organization_id !== organizationId) continue;
+      if (userIds && userIds.length > 0 && !userIds.includes(session.user_id)) continue;
+      session.active_organization_id = null;
+    }
+  }
 }
 
 export class InMemoryLoginHistoryRepository implements ILoginHistoryRepository {
@@ -937,6 +1061,7 @@ export class MockEmailService implements IEmailService {
   public otpEmails: Array<{ email: string; code: string }> = [];
   public magicLinkEmails: Array<{ email: string; token: string }> = [];
   public emailChangeEmails: Array<{ email: string; token: string }> = [];
+  public orgInvitationEmails: Array<OrgInvitationEmailParams> = [];
 
   async sendVerificationEmail(email: string, rawToken: string): Promise<void> {
     this.verificationEmails.push({ email, token: rawToken });
@@ -956,5 +1081,666 @@ export class MockEmailService implements IEmailService {
 
   async sendEmailChangeVerification(email: string, rawToken: string): Promise<void> {
     this.emailChangeEmails.push({ email, token: rawToken });
+  }
+
+  async sendOrganizationInvitationEmail(params: OrgInvitationEmailParams): Promise<void> {
+    this.orgInvitationEmails.push(params);
+  }
+}
+
+export class InMemoryOrganizationRepository implements IOrganizationRepository {
+  private orgs = new Map<string, OrganizationEntity>();
+  private members = new Map<string, OrganizationMemberEntity>();
+  private rolePerms = new Map<string, Record<ConfigurableOrgRole, OrgPermission[]>>();
+  private invitations = new Map<string, OrganizationInvitationEntity>();
+  private activities: OrganizationActivityLogEntity[] = [];
+
+  constructor(private readonly userRepo: InMemoryUserRepository) {}
+
+  async create(params: CreateOrganizationParams): Promise<OrganizationEntity> {
+    const now = new Date();
+    const org: OrganizationEntity = {
+      id: crypto.randomUUID(),
+      name: params.name,
+      slug: params.slug.toLowerCase(),
+      logo_url: params.logoUrl ?? null,
+      metadata: params.metadata ? { ...params.metadata } : {},
+      created_by: params.createdBy,
+      created_at: now,
+      updated_at: now,
+    };
+    this.orgs.set(org.id, org);
+    return { ...org };
+  }
+
+  async findById(id: string): Promise<OrganizationEntity | null> {
+    const org = this.orgs.get(id);
+    return org ? { ...org } : null;
+  }
+
+  async findBySlug(slug: string): Promise<OrganizationEntity | null> {
+    const lower = slug.toLowerCase();
+    for (const org of this.orgs.values()) {
+      if (org.slug.toLowerCase() === lower) return { ...org };
+    }
+    return null;
+  }
+
+  async update(
+    id: string,
+    params: UpdateOrganizationParams,
+  ): Promise<OrganizationEntity | null> {
+    const org = this.orgs.get(id);
+    if (!org) return null;
+    if (params.name !== undefined) org.name = params.name;
+    if (params.slug !== undefined) org.slug = params.slug.toLowerCase();
+    if (params.logoUrl !== undefined) org.logo_url = params.logoUrl;
+    if (params.metadata !== undefined) org.metadata = { ...params.metadata };
+    org.updated_at = new Date();
+    return { ...org };
+  }
+
+  async deleteById(id: string): Promise<boolean> {
+    const existed = this.orgs.delete(id);
+    for (const [k, m] of this.members) {
+      if (m.organization_id === id) this.members.delete(k);
+    }
+    for (const [k, inv] of this.invitations) {
+      if (inv.organization_id === id) this.invitations.delete(k);
+    }
+    this.rolePerms.delete(id);
+    return existed;
+  }
+
+  async addMember(params: AddMemberParams): Promise<OrganizationMemberEntity> {
+    const now = new Date();
+    const member: OrganizationMemberEntity = {
+      id: crypto.randomUUID(),
+      organization_id: params.organizationId,
+      user_id: params.userId,
+      role: params.role,
+      invited_by: params.invitedBy ?? null,
+      joined_at: now,
+      updated_at: now,
+    };
+    this.members.set(member.id, member);
+    return { ...member };
+  }
+
+  async findMember(
+    organizationId: string,
+    userId: string,
+  ): Promise<OrganizationMemberEntity | null> {
+    for (const m of this.members.values()) {
+      if (m.organization_id === organizationId && m.user_id === userId) {
+        return { ...m };
+      }
+    }
+    return null;
+  }
+
+  async findMemberById(
+    organizationId: string,
+    memberId: string,
+  ): Promise<OrganizationMemberWithUser | null> {
+    const m = this.members.get(memberId);
+    if (!m || m.organization_id !== organizationId) return null;
+    const u = await this.userRepo.findById(m.user_id);
+    if (!u) return null;
+    return {
+      ...m,
+      user_email: u.email,
+      user_name: u.name,
+      user_avatar_url: u.avatar_url,
+      user_status: u.status,
+    };
+  }
+
+  async listMembers(organizationId: string): Promise<OrganizationMemberWithUser[]> {
+    const out: OrganizationMemberWithUser[] = [];
+    for (const m of this.members.values()) {
+      if (m.organization_id !== organizationId) continue;
+      const u = await this.userRepo.findById(m.user_id);
+      if (!u) continue;
+      out.push({
+        ...m,
+        user_email: u.email,
+        user_name: u.name,
+        user_avatar_url: u.avatar_url,
+        user_status: u.status,
+      });
+    }
+    return out;
+  }
+
+  async listUserMemberships(userId: string): Promise<UserMembershipRow[]> {
+    const out: UserMembershipRow[] = [];
+    for (const m of this.members.values()) {
+      if (m.user_id !== userId) continue;
+      const org = this.orgs.get(m.organization_id);
+      if (!org) continue;
+      const memberCount = Array.from(this.members.values()).filter(
+        (x) => x.organization_id === org.id,
+      ).length;
+      out.push({
+        organization: { ...org },
+        membership: { ...m },
+        memberCount,
+      });
+    }
+    return out;
+  }
+
+  async countOwners(organizationId: string): Promise<number> {
+    return Array.from(this.members.values()).filter(
+      (m) => m.organization_id === organizationId && m.role === "owner",
+    ).length;
+  }
+
+  async updateMemberRole(
+    organizationId: string,
+    memberId: string,
+    role: OrgRole,
+  ): Promise<OrganizationMemberEntity | null> {
+    const m = this.members.get(memberId);
+    if (!m || m.organization_id !== organizationId) return null;
+    m.role = role;
+    m.updated_at = new Date();
+    return { ...m };
+  }
+
+  async removeMember(organizationId: string, memberId: string): Promise<boolean> {
+    const m = this.members.get(memberId);
+    if (!m || m.organization_id !== organizationId) return false;
+    return this.members.delete(memberId);
+  }
+
+  async seedDefaultRolePermissions(organizationId: string): Promise<void> {
+    this.rolePerms.set(organizationId, {
+      admin: [...DEFAULT_ORG_ROLE_PERMISSIONS.admin],
+      member: [...DEFAULT_ORG_ROLE_PERMISSIONS.member],
+      viewer: [...DEFAULT_ORG_ROLE_PERMISSIONS.viewer],
+    });
+  }
+
+  async getRolePermissionsMap(
+    organizationId: string,
+  ): Promise<Record<ConfigurableOrgRole, OrgPermission[]>> {
+    const existing = this.rolePerms.get(organizationId);
+    if (!existing) {
+      return {
+        admin: [...DEFAULT_ORG_ROLE_PERMISSIONS.admin],
+        member: [...DEFAULT_ORG_ROLE_PERMISSIONS.member],
+        viewer: [...DEFAULT_ORG_ROLE_PERMISSIONS.viewer],
+      };
+    }
+    return {
+      admin: [...existing.admin],
+      member: [...existing.member],
+      viewer: [...existing.viewer],
+    };
+  }
+
+  async upsertRolePermissions(
+    organizationId: string,
+    role: ConfigurableOrgRole,
+    permissions: OrgPermission[],
+  ): Promise<void> {
+    const map = await this.getRolePermissionsMap(organizationId);
+    map[role] = [...permissions];
+    this.rolePerms.set(organizationId, map);
+  }
+
+  async createInvitation(
+    params: CreateInvitationParams,
+  ): Promise<OrganizationInvitationEntity> {
+    const inv: OrganizationInvitationEntity = {
+      id: crypto.randomUUID(),
+      organization_id: params.organizationId,
+      email: params.email.toLowerCase(),
+      role: params.role,
+      token_hash: params.tokenHash,
+      status: "pending",
+      invited_by: params.invitedBy,
+      expires_at: params.expiresAt,
+      responded_at: null,
+      created_at: new Date(),
+    };
+    this.invitations.set(inv.id, inv);
+    return { ...inv };
+  }
+
+  private async enrichInvitation(
+    inv: OrganizationInvitationEntity,
+  ): Promise<OrganizationInvitationWithDetails | null> {
+    const org = this.orgs.get(inv.organization_id);
+    if (!org) return null;
+    const inviter = inv.invited_by ? await this.userRepo.findById(inv.invited_by) : null;
+    return {
+      ...inv,
+      organization_name: org.name,
+      organization_slug: org.slug,
+      organization_logo_url: org.logo_url,
+      inviter_name: inviter?.name ?? null,
+      inviter_email: inviter?.email ?? null,
+    };
+  }
+
+  async findInvitationByTokenHash(
+    tokenHash: string,
+  ): Promise<OrganizationInvitationWithDetails | null> {
+    for (const inv of this.invitations.values()) {
+      if (inv.token_hash === tokenHash) return this.enrichInvitation(inv);
+    }
+    return null;
+  }
+
+  async findInvitationById(id: string): Promise<OrganizationInvitationWithDetails | null> {
+    const inv = this.invitations.get(id);
+    return inv ? this.enrichInvitation(inv) : null;
+  }
+
+  async findPendingInvitationByOrgAndEmail(
+    organizationId: string,
+    email: string,
+  ): Promise<OrganizationInvitationEntity | null> {
+    const lower = email.toLowerCase();
+    for (const inv of this.invitations.values()) {
+      if (
+        inv.organization_id === organizationId &&
+        inv.email.toLowerCase() === lower &&
+        inv.status === "pending"
+      ) {
+        return { ...inv };
+      }
+    }
+    return null;
+  }
+
+  async listOrganizationInvitations(
+    organizationId: string,
+  ): Promise<OrganizationInvitationWithDetails[]> {
+    const out: OrganizationInvitationWithDetails[] = [];
+    for (const inv of this.invitations.values()) {
+      if (inv.organization_id !== organizationId) continue;
+      const enriched = await this.enrichInvitation(inv);
+      if (enriched) out.push(enriched);
+    }
+    return out.sort((a, b) => b.created_at.getTime() - a.created_at.getTime());
+  }
+
+  async listPendingInvitationsForEmail(
+    email: string,
+  ): Promise<OrganizationInvitationWithDetails[]> {
+    const lower = email.toLowerCase();
+    const now = Date.now();
+    const out: OrganizationInvitationWithDetails[] = [];
+    for (const inv of this.invitations.values()) {
+      if (
+        inv.email.toLowerCase() === lower &&
+        inv.status === "pending" &&
+        inv.expires_at.getTime() > now
+      ) {
+        const enriched = await this.enrichInvitation(inv);
+        if (enriched) out.push(enriched);
+      }
+    }
+    return out.sort((a, b) => b.created_at.getTime() - a.created_at.getTime());
+  }
+
+  async updateInvitationStatus(
+    id: string,
+    status: OrganizationInvitationStatus,
+  ): Promise<OrganizationInvitationEntity | null> {
+    const inv = this.invitations.get(id);
+    if (!inv) return null;
+    inv.status = status;
+    inv.responded_at = new Date();
+    return { ...inv };
+  }
+
+  async refreshInvitationToken(
+    id: string,
+    tokenHash: string,
+    expiresAt: Date,
+  ): Promise<OrganizationInvitationEntity | null> {
+    const inv = this.invitations.get(id);
+    if (!inv || inv.status !== "pending") return null;
+    inv.token_hash = tokenHash;
+    inv.expires_at = expiresAt;
+    return { ...inv };
+  }
+
+  async recordActivity(params: RecordActivityParams): Promise<OrganizationActivityLogEntity> {
+    const entry: OrganizationActivityLogEntity = {
+      id: crypto.randomUUID(),
+      organization_id: params.organizationId,
+      actor_user_id: params.actorUserId,
+      action: params.action,
+      target_type: params.targetType ?? null,
+      target_id: params.targetId ?? null,
+      metadata: params.metadata ? { ...params.metadata } : {},
+      ip_address: params.ipAddress ?? null,
+      user_agent: params.userAgent ?? null,
+      created_at: new Date(),
+    };
+    this.activities.push(entry);
+    return { ...entry };
+  }
+
+  async listActivity(params: FindActivityParams): Promise<PaginatedActivityLogs> {
+    const filtered = this.activities
+      .filter((a) => {
+        if (a.organization_id !== params.organizationId) return false;
+        if (params.action && a.action !== params.action) return false;
+        if (params.actorId && a.actor_user_id !== params.actorId) return false;
+        return true;
+      })
+      .sort((a, b) => b.created_at.getTime() - a.created_at.getTime());
+
+    const offset = (params.page - 1) * params.limit;
+    const slice = filtered.slice(offset, offset + params.limit);
+    const items: OrganizationActivityLogWithActor[] = [];
+    for (const log of slice) {
+      const actor = log.actor_user_id
+        ? await this.userRepo.findById(log.actor_user_id)
+        : null;
+      items.push({
+        ...log,
+        actor_email: actor?.email ?? null,
+        actor_name: actor?.name ?? null,
+      });
+    }
+
+    return {
+      items,
+      total: filtered.length,
+      page: params.page,
+      limit: params.limit,
+      totalPages: Math.max(1, Math.ceil(filtered.length / params.limit)),
+    };
+  }
+}
+
+export class InMemoryApplicationRepository implements IApplicationRepository {
+  private apps = new Map<string, ApplicationEntity>();
+  private keys = new Map<string, ApplicationApiKeyEntity>();
+  private usage: Array<
+    RecordApiUsageParams & { id: string; created_at: Date }
+  > = [];
+  private events: ApplicationAuthEventEntity[] = [];
+
+  async create(params: CreateApplicationParams): Promise<ApplicationEntity> {
+    const now = new Date();
+    const app: ApplicationEntity = {
+      id: crypto.randomUUID(),
+      owner_user_id: params.ownerUserId,
+      organization_id: params.organizationId ?? null,
+      name: params.name,
+      slug: params.slug.toLowerCase(),
+      environment: params.environment,
+      description: params.description ?? null,
+      allowed_domains: [],
+      redirect_urls: [],
+      settings: params.settings ?? { ...DEFAULT_APPLICATION_SETTINGS },
+      created_at: now,
+      updated_at: now,
+    };
+    this.apps.set(app.id, app);
+    return { ...app };
+  }
+
+  async findById(id: string): Promise<ApplicationEntity | null> {
+    const app = this.apps.get(id);
+    return app ? { ...app } : null;
+  }
+
+  async findByOwnerAndSlug(
+    ownerUserId: string,
+    slug: string,
+  ): Promise<ApplicationEntity | null> {
+    const lower = slug.toLowerCase();
+    for (const app of this.apps.values()) {
+      if (app.owner_user_id === ownerUserId && app.slug.toLowerCase() === lower) {
+        return { ...app };
+      }
+    }
+    return null;
+  }
+
+  async listByOwner(ownerUserId: string): Promise<ApplicationEntity[]> {
+    return Array.from(this.apps.values())
+      .filter((a) => a.owner_user_id === ownerUserId)
+      .sort((a, b) => b.created_at.getTime() - a.created_at.getTime())
+      .map((a) => ({ ...a }));
+  }
+
+  async update(
+    id: string,
+    params: UpdateApplicationParams,
+  ): Promise<ApplicationEntity | null> {
+    const app = this.apps.get(id);
+    if (!app) return null;
+    if (params.name !== undefined) app.name = params.name;
+    if (params.description !== undefined) app.description = params.description;
+    if (params.environment !== undefined) app.environment = params.environment;
+    if (params.settings !== undefined) app.settings = { ...params.settings };
+    if (params.allowedDomains !== undefined) app.allowed_domains = [...params.allowedDomains];
+    if (params.redirectUrls !== undefined) app.redirect_urls = [...params.redirectUrls];
+    app.updated_at = new Date();
+    return { ...app };
+  }
+
+  async deleteById(id: string): Promise<boolean> {
+    const existed = this.apps.delete(id);
+    for (const [k, key] of this.keys) {
+      if (key.application_id === id) this.keys.delete(k);
+    }
+    return existed;
+  }
+
+  async createApiKey(params: CreateApiKeyParams): Promise<ApplicationApiKeyEntity> {
+    const key: ApplicationApiKeyEntity = {
+      id: crypto.randomUUID(),
+      application_id: params.applicationId,
+      created_by: params.createdBy,
+      name: params.name,
+      key_type: params.keyType,
+      key_prefix: params.keyPrefix,
+      key_hash: params.keyHash,
+      publishable_key: params.publishableKey ?? null,
+      scopes: [...params.scopes],
+      last_used_at: null,
+      expires_at: params.expiresAt ?? null,
+      revoked_at: null,
+      created_at: new Date(),
+    };
+    this.keys.set(key.id, key);
+    return { ...key };
+  }
+
+  async findApiKeyById(
+    applicationId: string,
+    keyId: string,
+  ): Promise<ApplicationApiKeyEntity | null> {
+    const key = this.keys.get(keyId);
+    if (!key || key.application_id !== applicationId) return null;
+    return { ...key };
+  }
+
+  async findApiKeyByHash(keyHash: string): Promise<ApplicationApiKeyEntity | null> {
+    for (const key of this.keys.values()) {
+      if (key.key_hash === keyHash) return { ...key };
+    }
+    return null;
+  }
+
+  async findApiKeyByPublishableValue(
+    publishableKey: string,
+  ): Promise<ApplicationApiKeyEntity | null> {
+    for (const key of this.keys.values()) {
+      if (key.publishable_key === publishableKey) return { ...key };
+    }
+    return null;
+  }
+
+  async listApiKeys(applicationId: string): Promise<ApplicationApiKeyEntity[]> {
+    return Array.from(this.keys.values())
+      .filter((k) => k.application_id === applicationId)
+      .sort((a, b) => b.created_at.getTime() - a.created_at.getTime())
+      .map((k) => ({ ...k }));
+  }
+
+  async revokeApiKey(
+    applicationId: string,
+    keyId: string,
+  ): Promise<ApplicationApiKeyEntity | null> {
+    const key = this.keys.get(keyId);
+    if (!key || key.application_id !== applicationId) return null;
+    key.revoked_at = key.revoked_at ?? new Date();
+    return { ...key };
+  }
+
+  async touchApiKeyLastUsed(keyId: string): Promise<void> {
+    const key = this.keys.get(keyId);
+    if (key) key.last_used_at = new Date();
+  }
+
+  async recordUsage(params: RecordApiUsageParams): Promise<void> {
+    this.usage.push({
+      ...params,
+      id: crypto.randomUUID(),
+      created_at: new Date(),
+    });
+  }
+
+  async getUsageAnalytics(
+    applicationId: string,
+    range: "24h" | "7d" | "30d",
+  ): Promise<ApplicationUsageAnalytics> {
+    const hours = range === "24h" ? 24 : range === "7d" ? 24 * 7 : 24 * 30;
+    const cutoff = Date.now() - hours * 60 * 60 * 1000;
+    const rows = this.usage.filter(
+      (u) => u.applicationId === applicationId && u.created_at.getTime() >= cutoff,
+    );
+
+    const totalRequests = rows.length;
+    const successCount = rows.filter((r) => r.statusCode < 400).length;
+    const clientErrorCount = rows.filter(
+      (r) => r.statusCode >= 400 && r.statusCode < 500,
+    ).length;
+    const serverErrorCount = rows.filter((r) => r.statusCode >= 500).length;
+    const latencies = rows.map((r) => r.latencyMs).sort((a, b) => a - b);
+    const avgLatencyMs =
+      totalRequests > 0
+        ? Math.round(latencies.reduce((a, b) => a + b, 0) / totalRequests)
+        : 0;
+    const p95LatencyMs =
+      totalRequests > 0
+        ? latencies[Math.min(latencies.length - 1, Math.floor(latencies.length * 0.95))]!
+        : 0;
+
+    const endpointMap = new Map<
+      string,
+      { endpoint: string; method: string; count: number; totalLatency: number }
+    >();
+    for (const r of rows) {
+      const k = `${r.method}:${r.endpoint}`;
+      const prev = endpointMap.get(k) ?? {
+        endpoint: r.endpoint,
+        method: r.method,
+        count: 0,
+        totalLatency: 0,
+      };
+      prev.count++;
+      prev.totalLatency += r.latencyMs;
+      endpointMap.set(k, prev);
+    }
+
+    return {
+      range,
+      totalRequests,
+      successCount,
+      clientErrorCount,
+      serverErrorCount,
+      errorRate:
+        totalRequests > 0
+          ? Number((((clientErrorCount + serverErrorCount) / totalRequests) * 100).toFixed(2))
+          : 0,
+      avgLatencyMs,
+      p95LatencyMs,
+      publishableRequests: rows.filter((r) => r.keyType === ("publishable" as ApiKeyType)).length,
+      secretRequests: rows.filter((r) => r.keyType === ("secret" as ApiKeyType)).length,
+      buckets:
+        totalRequests > 0
+          ? [
+              {
+                bucket: new Date().toISOString(),
+                total: totalRequests,
+                errors: clientErrorCount + serverErrorCount,
+              },
+            ]
+          : [],
+      topEndpoints: Array.from(endpointMap.values())
+        .map((e) => ({
+          endpoint: e.endpoint,
+          method: e.method,
+          count: e.count,
+          avgLatencyMs: Math.round(e.totalLatency / e.count),
+        }))
+        .sort((a, b) => b.count - a.count)
+        .slice(0, 10),
+    };
+  }
+
+  async recordAuthEvent(
+    params: RecordAppAuthEventParams,
+  ): Promise<ApplicationAuthEventEntity> {
+    const event: ApplicationAuthEventEntity = {
+      id: crypto.randomUUID(),
+      application_id: params.applicationId,
+      user_id: params.userId ?? null,
+      email: params.email ?? null,
+      event_type: params.eventType,
+      auth_method: params.authMethod ?? null,
+      status: params.status,
+      reason: params.reason ?? null,
+      ip_address: params.ipAddress ?? null,
+      user_agent: params.userAgent ?? null,
+      metadata: params.metadata ? { ...params.metadata } : {},
+      created_at: new Date(),
+    };
+    this.events.push(event);
+    return { ...event };
+  }
+
+  async listAuthEvents(
+    params: FindAppAuthEventsParams,
+  ): Promise<PaginatedAppAuthEvents> {
+    const q = params.search?.trim().toLowerCase();
+    const filtered = this.events
+      .filter((e) => {
+        if (e.application_id !== params.applicationId) return false;
+        if (params.eventType && e.event_type !== params.eventType) return false;
+        if (params.status && e.status !== params.status) return false;
+        if (
+          q &&
+          !(e.email ?? "").toLowerCase().includes(q) &&
+          !e.event_type.toLowerCase().includes(q)
+        ) {
+          return false;
+        }
+        return true;
+      })
+      .sort((a, b) => b.created_at.getTime() - a.created_at.getTime());
+
+    const offset = (params.page - 1) * params.limit;
+    return {
+      items: filtered.slice(offset, offset + params.limit).map((e) => ({ ...e })),
+      total: filtered.length,
+      page: params.page,
+      limit: params.limit,
+      totalPages: Math.max(1, Math.ceil(filtered.length / params.limit)),
+    };
   }
 }

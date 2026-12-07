@@ -7,6 +7,8 @@ export interface CreateUserParams {
   passwordHash: string | null;
   emailVerified?: boolean;
   role?: UserRole;
+  isDeveloper?: boolean;
+  developerCompany?: string | null;
 }
 
 export interface UpdateProfileParams {
@@ -49,6 +51,7 @@ const USER_COLUMNS = `
   role, status, suspended_at, suspended_reason,
   avatar_url, bio, phone, location, pending_email,
   public_metadata, private_metadata,
+  is_developer, developer_company, developer_onboarded_at,
   created_at, updated_at
 `;
 
@@ -108,6 +111,12 @@ export interface IUserRepository {
     tx?: Queryable,
   ): Promise<UserEntity | null>;
   adminUnsuspendUser(userId: string, tx?: Queryable): Promise<UserEntity | null>;
+  setDeveloperStatus(
+    userId: string,
+    isDeveloper: boolean,
+    companyName?: string | null,
+    tx?: Queryable,
+  ): Promise<UserEntity | null>;
 }
 
 export class UserRepository implements IUserRepository {
@@ -118,8 +127,11 @@ export class UserRepository implements IUserRepository {
     const verified = params.emailVerified ?? false;
     const { rows } = await runner.query<UserEntity>(
       `
-      INSERT INTO users (email, name, password_hash, email_verified, email_verified_at, role)
-      VALUES ($1, $2, $3, $4, $5, $6)
+      INSERT INTO users (
+        email, name, password_hash, email_verified, email_verified_at, role,
+        is_developer, developer_company, developer_onboarded_at
+      )
+      VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
       RETURNING ${USER_COLUMNS}
       `,
       [
@@ -129,6 +141,9 @@ export class UserRepository implements IUserRepository {
         verified,
         verified ? new Date() : null,
         params.role ?? "user",
+        params.isDeveloper ?? false,
+        params.developerCompany ?? null,
+        params.isDeveloper ? new Date() : null,
       ],
     );
     return rows[0]!;
@@ -519,6 +534,27 @@ export class UserRepository implements IUserRepository {
       RETURNING ${USER_COLUMNS}
       `,
       [userId],
+    );
+    return rows[0] ?? null;
+  }
+
+  async setDeveloperStatus(
+    userId: string,
+    isDeveloper: boolean,
+    companyName?: string | null,
+    tx?: Queryable,
+  ): Promise<UserEntity | null> {
+    const runner = tx ?? this.db;
+    const { rows } = await runner.query<UserEntity>(
+      `
+      UPDATE users
+      SET is_developer = $2,
+          developer_company = COALESCE($3, developer_company),
+          developer_onboarded_at = CASE WHEN $2 THEN COALESCE(developer_onboarded_at, NOW()) ELSE NULL END
+      WHERE id = $1
+      RETURNING ${USER_COLUMNS}
+      `,
+      [userId, isDeveloper, companyName ?? null],
     );
     return rows[0] ?? null;
   }

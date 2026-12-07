@@ -5,20 +5,27 @@ import Link from "next/link"
 import { usePathname, useRouter } from "next/navigation"
 import { toast } from "sonner"
 import {
+  ActivityIcon,
+  Building2Icon,
   CheckCircle2Icon,
+  Code2Icon,
   DatabaseIcon,
   HistoryIcon,
   HomeIcon,
+  KeyRoundIcon,
   LaptopIcon,
   LogOutIcon,
+  MailIcon,
   ShieldCheckIcon,
   UserIcon,
   UsersIcon,
 } from "lucide-react"
 import { ProtectedRoute } from "@/components/auth/route-guards"
 import { ThemeToggle } from "@/components/auth/theme-toggle"
+import { OrgSwitcher } from "@/components/organizations/org-switcher"
 import { useAuth } from "@/context/auth-context"
 import { useLogoutMutation, useSessionsQuery } from "@/hooks/use-auth-queries"
+import { useMyPendingInvitationsQuery } from "@/hooks/use-organization-queries"
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar"
 import { Badge } from "@/components/ui/badge"
 import {
@@ -80,6 +87,7 @@ function WorkspaceShellInner({
   const router = useRouter()
 
   const sessionsQuery = useSessionsQuery(isAuthenticated)
+  const pendingInvitesQuery = useMyPendingInvitationsQuery(isAuthenticated)
   const logoutMutation = useLogoutMutation()
 
   async function handleSignOut() {
@@ -95,6 +103,41 @@ function WorkspaceShellInner({
   if (!user) return null
 
   const activeSessionsCount = sessionsQuery.data?.length ?? 0
+  const pendingInvitesCount = pendingInvitesQuery.data?.length ?? 0
+
+  const orgNavItems = [
+    {
+      title: "Overview & Settings",
+      href: "/org/settings",
+      icon: Building2Icon,
+      isActive: pathname === "/org/settings",
+    },
+    {
+      title: "Members & Invites",
+      href: "/org/members",
+      icon: UsersIcon,
+      isActive: pathname === "/org/members",
+    },
+    {
+      title: "Permissions",
+      href: "/org/permissions",
+      icon: KeyRoundIcon,
+      isActive: pathname === "/org/permissions",
+    },
+    {
+      title: "Activity History",
+      href: "/org/activity",
+      icon: ActivityIcon,
+      isActive: pathname === "/org/activity",
+    },
+    {
+      title: "My Invitations",
+      href: "/invitations/accept",
+      icon: MailIcon,
+      isActive: pathname === "/invitations/accept",
+      badge: pendingInvitesCount > 0 ? pendingInvitesCount : undefined,
+    },
+  ]
 
   const identityNavItems = [
     {
@@ -145,6 +188,8 @@ function WorkspaceShellInner({
               </SidebarMenuButton>
             </SidebarMenuItem>
           </SidebarMenu>
+          <Separator className="my-1" />
+          <OrgSwitcher enabled={isAuthenticated} />
         </SidebarHeader>
 
         <SidebarContent>
@@ -159,6 +204,31 @@ function WorkspaceShellInner({
                     </Link>
                   </SidebarMenuButton>
                 </SidebarMenuItem>
+              </SidebarMenu>
+            </SidebarGroupContent>
+          </SidebarGroup>
+
+          <SidebarGroup>
+            <SidebarGroupLabel>Organization</SidebarGroupLabel>
+            <SidebarGroupContent>
+              <SidebarMenu>
+                {orgNavItems.map((item) => (
+                  <SidebarMenuItem key={item.href}>
+                    <SidebarMenuButton
+                      asChild
+                      isActive={item.isActive}
+                      tooltip={item.title}
+                    >
+                      <Link href={item.href}>
+                        <item.icon />
+                        <span>{item.title}</span>
+                      </Link>
+                    </SidebarMenuButton>
+                    {item.badge !== undefined && item.badge > 0 && (
+                      <SidebarMenuBadge>{item.badge}</SidebarMenuBadge>
+                    )}
+                  </SidebarMenuItem>
+                ))}
               </SidebarMenu>
             </SidebarGroupContent>
           </SidebarGroup>
@@ -184,6 +254,26 @@ function WorkspaceShellInner({
                     )}
                   </SidebarMenuItem>
                 ))}
+              </SidebarMenu>
+            </SidebarGroupContent>
+          </SidebarGroup>
+
+          <SidebarGroup>
+            <SidebarGroupLabel>Developer Platform</SidebarGroupLabel>
+            <SidebarGroupContent>
+              <SidebarMenu>
+                <SidebarMenuItem>
+                  <SidebarMenuButton
+                    asChild
+                    isActive={pathname.startsWith("/developer")}
+                    tooltip="Applications & Keys"
+                  >
+                    <Link href="/developer/apps">
+                      <Code2Icon />
+                      <span>Applications &amp; Keys</span>
+                    </Link>
+                  </SidebarMenuButton>
+                </SidebarMenuItem>
               </SidebarMenu>
             </SidebarGroupContent>
           </SidebarGroup>
@@ -260,7 +350,27 @@ function WorkspaceShellInner({
           </div>
 
           <div className="flex items-center gap-2.5">
-            {user.role === "admin" && (
+            <SidebarGroup>
+            <SidebarGroupLabel>Developer Platform</SidebarGroupLabel>
+            <SidebarGroupContent>
+              <SidebarMenu>
+                <SidebarMenuItem>
+                  <SidebarMenuButton
+                    asChild
+                    isActive={pathname.startsWith("/developer")}
+                    tooltip="Applications & Keys"
+                  >
+                    <Link href="/developer/apps">
+                      <Code2Icon />
+                      <span>Applications &amp; Keys</span>
+                    </Link>
+                  </SidebarMenuButton>
+                </SidebarMenuItem>
+              </SidebarMenu>
+            </SidebarGroupContent>
+          </SidebarGroup>
+
+          {user.role === "admin" && (
               <Badge variant="default" className="hidden sm:inline-flex">
                 Admin
               </Badge>

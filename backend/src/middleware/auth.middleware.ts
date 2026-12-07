@@ -37,6 +37,8 @@ export function createAuthMiddleware(
         email: payload.email,
         emailVerified: payload.emailVerified,
         role: payload.role ?? "user",
+        orgId: payload.orgId ?? null,
+        orgRole: payload.orgRole ?? null,
       };
 
       next();
@@ -77,6 +79,8 @@ export function createOptionalAuthMiddleware(
           email: payload.email,
           emailVerified: payload.emailVerified,
           role: payload.role ?? "user",
+          orgId: payload.orgId ?? null,
+          orgRole: payload.orgRole ?? null,
         };
       }
     } catch {

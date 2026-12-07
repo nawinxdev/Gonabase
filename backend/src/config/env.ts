@@ -56,6 +56,7 @@ const envSchema = z.object({
   MAGIC_LINK_TTL_MINUTES: z.coerce.number().int().min(1).max(60).default(15),
   MFA_CHALLENGE_TTL_MINUTES: z.coerce.number().int().min(1).max(30).default(5),
   TRUSTED_DEVICE_TTL_DAYS: z.coerce.number().int().min(1).max(90).default(30),
+  ORG_INVITATION_TTL_HOURS: z.coerce.number().int().min(1).max(336).default(72),
 
   MFA_ENCRYPTION_KEY: z
     .string()

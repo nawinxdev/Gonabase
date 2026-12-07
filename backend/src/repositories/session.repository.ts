@@ -11,13 +11,14 @@ export interface CreateSessionParams {
   os?: string | null;
   deviceType?: string | null;
   trustedDeviceId?: string | null;
+  activeOrganizationId?: string | null;
   expiresAt: Date;
 }
 
 const SESSION_COLUMNS = `
   id, user_id, host(ip_address) AS ip_address, user_agent,
   auth_method, device_name, browser, os, device_type, trusted_device_id,
-  expires_at, revoked_at, last_used_at, created_at
+  active_organization_id, expires_at, revoked_at, last_used_at, created_at
 `;
 
 export interface ISessionRepository {
@@ -33,6 +34,16 @@ export interface ISessionRepository {
     tx?: Queryable,
   ): Promise<number>;
   revokeAllForUser(userId: string, tx?: Queryable): Promise<number>;
+  updateActiveOrganization(
+    sessionId: string,
+    organizationId: string | null,
+    tx?: Queryable,
+  ): Promise<void>;
+  clearActiveOrganizationForOrgUsers(
+    organizationId: string,
+    userIds?: string[],
+    tx?: Queryable,
+  ): Promise<void>;
 }
 
 export class SessionRepository implements ISessionRepository {
@@ -44,10 +55,13 @@ export class SessionRepository implements ISessionRepository {
       `
       INSERT INTO sessions (
         user_id, ip_address, user_agent, auth_method,
-        device_name, browser, os, device_type, trusted_device_id, expires_at
+        device_name, browser, os, device_type, trusted_device_id,
+        active_organization_id, expires_at
       )
-      VALUES ($1, $2::inet, $3, $4, $5, $6, $7, $8, $9, $10)
-      RETURNING ${SESSION_COLUMNS}
+      VALUES ($1, $2::inet, $3, $4, $5, $6, $7, $8, $9, $10, $11)
+      RETURNING id, user_id, host(ip_address) AS ip_address, user_agent,
+        auth_method, device_name, browser, os, device_type, trusted_device_id,
+        active_organization_id, expires_at, revoked_at, last_used_at, created_at
       `,
       [
         params.userId,
@@ -59,6 +73,7 @@ export class SessionRepository implements ISessionRepository {
         params.os ?? null,
         params.deviceType ?? null,
         params.trustedDeviceId ?? null,
+        params.activeOrganizationId ?? null,
         params.expiresAt,
       ],
     );
@@ -68,7 +83,7 @@ export class SessionRepository implements ISessionRepository {
   async findById(id: string, tx?: Queryable): Promise<SessionEntity | null> {
     const runner = tx ?? this.db;
     const { rows } = await runner.query<SessionEntity>(
-      `SELECT ${SESSION_COLUMNS} FROM sessions WHERE id = $1`,
+      `SELECT id, user_id, host(ip_address) AS ip_address, user_agent, auth_method, device_name, browser, os, device_type, trusted_device_id, active_organization_id, expires_at, revoked_at, last_used_at, created_at FROM sessions WHERE id = $1`,
       [id],
     );
     return rows[0] ?? null;
@@ -78,7 +93,9 @@ export class SessionRepository implements ISessionRepository {
     const runner = tx ?? this.db;
     const { rows } = await runner.query<SessionEntity>(
       `
-      SELECT ${SESSION_COLUMNS}
+      SELECT id, user_id, host(ip_address) AS ip_address, user_agent,
+        auth_method, device_name, browser, os, device_type, trusted_device_id,
+        active_organization_id, expires_at, revoked_at, last_used_at, created_at
       FROM sessions
       WHERE id = $1
         AND revoked_at IS NULL
@@ -93,7 +110,9 @@ export class SessionRepository implements ISessionRepository {
     const runner = tx ?? this.db;
     const { rows } = await runner.query<SessionEntity>(
       `
-      SELECT ${SESSION_COLUMNS}
+      SELECT id, user_id, host(ip_address) AS ip_address, user_agent,
+        auth_method, device_name, browser, os, device_type, trusted_device_id,
+        active_organization_id, expires_at, revoked_at, last_used_at, created_at
       FROM sessions
       WHERE user_id = $1
         AND revoked_at IS NULL
@@ -169,5 +188,50 @@ export class SessionRepository implements ISessionRepository {
       [userId],
     );
     return rowCount ?? 0;
+  }
+
+  async updateActiveOrganization(
+    sessionId: string,
+    organizationId: string | null,
+    tx?: Queryable,
+  ): Promise<void> {
+    const runner = tx ?? this.db;
+    await runner.query(
+      `
+      UPDATE sessions
+      SET active_organization_id = $2
+      WHERE id = $1
+      `,
+      [sessionId, organizationId],
+    );
+  }
+
+  async clearActiveOrganizationForOrgUsers(
+    organizationId: string,
+    userIds?: string[],
+    tx?: Queryable,
+  ): Promise<void> {
+    const runner = tx ?? this.db;
+    if (userIds && userIds.length > 0) {
+      await runner.query(
+        `
+        UPDATE sessions
+        SET active_organization_id = NULL
+        WHERE active_organization_id = $1
+          AND user_id = ANY($2::uuid[])
+        `,
+        [organizationId, userIds],
+      );
+      return;
+    }
+
+    await runner.query(
+      `
+      UPDATE sessions
+      SET active_organization_id = NULL
+      WHERE active_organization_id = $1
+      `,
+      [organizationId],
+    );
   }
 }

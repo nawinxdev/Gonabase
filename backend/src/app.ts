@@ -19,21 +19,82 @@ export function createApp(container: AppContainer = createContainer()): Express 
   // Security headers, CORS with credentials for HttpOnly refresh cookie, compression
   app.use(helmet());
   app.use(
-    cors({
-      origin: (origin, callback) => {
-        // Allow server-to-server / curl requests with no Origin header
-        if (!origin) {
-          callback(null, true);
+    cors((req, callback) => {
+      const origin = req.headers.origin;
+      const corsHeaders = [
+        "Content-Type",
+        "Authorization",
+        "X-Requested-With",
+        "X-GoNaBase-Publishable-Key",
+        "X-API-Key",
+      ];
+
+      if (!origin || env.ALLOWED_ORIGINS.includes(origin)) {
+        callback(null, {
+          origin: true,
+          credentials: true,
+          allowedHeaders: corsHeaders,
+        });
+        return;
+      }
+
+      const normalizedOrigin = origin.trim().replace(/\/$/, "").toLowerCase();
+      if (req.path.startsWith("/api/v1/sdk/") && container.applicationRepository) {
+        if (req.method === "OPTIONS") {
+          callback(null, {
+            origin: true,
+            credentials: true,
+            allowedHeaders: corsHeaders,
+          });
           return;
         }
-        if (env.ALLOWED_ORIGINS.includes(origin)) {
-          callback(null, true);
+
+        const pubKeyHeader = req.headers["x-gonabase-publishable-key"];
+        const rawPubKey =
+          typeof pubKeyHeader === "string" ? pubKeyHeader.trim() : undefined;
+
+        if (rawPubKey) {
+          container.applicationRepository
+            .findApiKeyByPublishableValue(rawPubKey)
+            .then((keyRecord) => {
+              if (!keyRecord || keyRecord.revoked_at) return null;
+              return container.applicationRepository!.findById(keyRecord.application_id);
+            })
+            .then((appEntity) => {
+              if (
+                appEntity &&
+                (appEntity.allowed_domains.length === 0 ||
+                  appEntity.allowed_domains.includes(normalizedOrigin))
+              ) {
+                callback(null, {
+                  origin: true,
+                  credentials: true,
+                  allowedHeaders: corsHeaders,
+                });
+                return;
+              }
+              callback(
+                new ForbiddenError(
+                  `Origin ${origin} not allowed by CORS`,
+                  "CORS_FORBIDDEN",
+                ),
+              );
+            })
+            .catch(() => {
+              callback(
+                new ForbiddenError(
+                  `Origin ${origin} not allowed by CORS`,
+                  "CORS_FORBIDDEN",
+                ),
+              );
+            });
           return;
         }
-        callback(new ForbiddenError(`Origin ${origin} not allowed by CORS`, "CORS_FORBIDDEN"));
-      },
-      credentials: true,
-      allowedHeaders: ["Content-Type", "Authorization", "X-Requested-With"],
+      }
+
+      callback(
+        new ForbiddenError(`Origin ${origin} not allowed by CORS`, "CORS_FORBIDDEN"),
+      );
     }),
   );
   app.use(compression());
@@ -66,9 +127,15 @@ export function createApp(container: AppContainer = createContainer()): Express 
       deviceController: container.deviceController,
       userController: container.userController,
       adminController: container.adminController,
+      organizationController: container.organizationController,
+      developerController: container.developerController,
+      applicationRepository: container.applicationRepository,
+      tokenService: container.tokenService,
       authenticate: container.authenticate,
       optionalAuthenticate: container.optionalAuthenticate,
       requireAdmin: container.requireAdmin,
+      requireOrgMember: container.requireOrgMember,
+      requireDeveloper: container.requireDeveloper,
     }),
   );
 

@@ -2,12 +2,31 @@ import nodemailer, { Transporter } from "nodemailer";
 import { env } from "../config/env.js";
 import { logger } from "../utils/logger.js";
 
+export interface OrgInvitationEmailParams {
+  email: string;
+  organizationName: string;
+  inviterName: string;
+  role: string;
+  rawToken: string;
+  expiresHours: number;
+}
+
 export interface IEmailService {
   sendVerificationEmail(email: string, rawToken: string): Promise<void>;
   sendPasswordResetEmail(email: string, rawToken: string): Promise<void>;
   sendOtpEmail(email: string, code: string): Promise<void>;
   sendMagicLinkEmail(email: string, rawToken: string): Promise<void>;
   sendEmailChangeVerification(email: string, rawToken: string): Promise<void>;
+  sendOrganizationInvitationEmail(params: OrgInvitationEmailParams): Promise<void>;
+}
+
+function escapeHtml(value: string): string {
+  return value
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
 }
 
 export class SmtpEmailService implements IEmailService {
@@ -81,6 +100,21 @@ export class SmtpEmailService implements IEmailService {
       html: `<p>Use this verification token in your <strong>GoNaBase</strong> profile settings to confirm your new email address:</p><p style="font-family:monospace;font-size:14px;">${rawToken}</p><p>This token expires in 1 hour.</p>`,
     });
   }
+
+  async sendOrganizationInvitationEmail(params: OrgInvitationEmailParams): Promise<void> {
+    const acceptUrl = `${env.CLIENT_URL}/invitations/accept?token=${encodeURIComponent(params.rawToken)}`;
+    const safeOrg = escapeHtml(params.organizationName);
+    const safeInviter = escapeHtml(params.inviterName);
+    const safeRole = escapeHtml(params.role);
+
+    await this.transporter.sendMail({
+      from: env.EMAIL_FROM,
+      to: params.email,
+      subject: `You're invited to join ${params.organizationName} on GoNaBase`,
+      text: `${params.inviterName} invited you to join ${params.organizationName} as ${params.role}.\n\nAccept or decline the invitation here:\n${acceptUrl}\n\nThis invitation expires in ${params.expiresHours} hours.`,
+      html: `<p><strong>${safeInviter}</strong> invited you to join <strong>${safeOrg}</strong> as <strong>${safeRole}</strong>.</p><p><a href="${acceptUrl}">Review Invitation</a></p><p>This invitation expires in ${params.expiresHours} hours.</p>`,
+    });
+  }
 }
 
 export class DevEmailService implements IEmailService {
@@ -116,6 +150,20 @@ export class DevEmailService implements IEmailService {
     logger.info(
       { email, token: rawToken },
       "[DEV EMAIL] Email change verification token generated",
+    );
+  }
+
+  async sendOrganizationInvitationEmail(params: OrgInvitationEmailParams): Promise<void> {
+    const acceptUrl = `${env.CLIENT_URL}/invitations/accept?token=${encodeURIComponent(params.rawToken)}`;
+    logger.info(
+      {
+        email: params.email,
+        organizationName: params.organizationName,
+        role: params.role,
+        token: params.rawToken,
+        acceptUrl,
+      },
+      "[DEV EMAIL] Organization invitation generated",
     );
   }
 }

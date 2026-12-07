@@ -3,7 +3,15 @@ import type {
   AdminUser,
   AdminUsersPageData,
   ApiErrorResponse,
+  ApiKeyScope,
+  ApiKeyType,
   ApiSuccessResponse,
+  AppAuthEventStatus,
+  AppAuthEventsPageData,
+  AppEnvironment,
+  ApplicationSettings,
+  ApplicationUsageAnalytics,
+  ConfigurableOrgRole,
   FieldError,
   LoginHistoryPageData,
   LoginHistoryStatus,
@@ -13,11 +21,21 @@ import type {
   MfaStatusData,
   OAuthProvider,
   OAuthProvidersMap,
+  OrgActivityPageData,
+  OrgPermission,
+  OrgPermissionMatrix,
+  OrgRole,
+  PublicApplication,
+  PublicApplicationApiKey,
+  PublicOrganization,
+  PublicOrganizationInvitation,
+  PublicOrganizationMember,
   PublicSession,
   PublicTrustedDevice,
   PublicUser,
   RefreshResponseData,
   TotpSetupData,
+  UserOrganizationSummary,
   UserRole,
   UserStatus,
 } from "@/types/auth"
@@ -538,6 +556,355 @@ export const authApi = {
   async revokeAllDevices() {
     const res = await apiClient.delete<ApiSuccessResponse<{ revokedDevices: number }>>(
       "/api/v1/devices",
+    )
+    return res.data
+  },
+}
+
+export const orgApi = {
+  async listMyOrganizations() {
+    const res = await apiClient.get<
+      ApiSuccessResponse<{
+        organizations: UserOrganizationSummary[]
+        activeOrganizationId: string | null
+      }>
+    >("/api/v1/organizations")
+    return res.data
+  },
+
+  async createOrganization(payload: {
+    name: string
+    slug?: string
+    logoUrl?: string | null
+  }) {
+    const res = await apiClient.post<
+      ApiSuccessResponse<{
+        organization: PublicOrganization
+        role: OrgRole
+        permissions: OrgPermission[]
+        accessToken: string
+      }>
+    >("/api/v1/organizations", payload)
+    return res.data
+  },
+
+  async switchOrganization(orgId: string) {
+    const res = await apiClient.post<
+      ApiSuccessResponse<{
+        organization: PublicOrganization
+        role: OrgRole
+        permissions: OrgPermission[]
+        accessToken: string
+      }>
+    >(`/api/v1/organizations/${encodeURIComponent(orgId)}/switch`)
+    return res.data
+  },
+
+  async updateOrganization(
+    orgId: string,
+    payload: { name?: string; slug?: string; logoUrl?: string | null; metadata?: MetadataMap },
+  ) {
+    const res = await apiClient.patch<
+      ApiSuccessResponse<{ organization: PublicOrganization }>
+    >(`/api/v1/organizations/${encodeURIComponent(orgId)}`, payload)
+    return res.data
+  },
+
+  async deleteOrganization(orgId: string) {
+    const res = await apiClient.delete<ApiSuccessResponse<{ accessToken: string }>>(
+      `/api/v1/organizations/${encodeURIComponent(orgId)}`,
+    )
+    return res.data
+  },
+
+  async listMembers(orgId: string) {
+    const res = await apiClient.get<
+      ApiSuccessResponse<{ members: PublicOrganizationMember[] }>
+    >(`/api/v1/organizations/${encodeURIComponent(orgId)}/members`)
+    return res.data
+  },
+
+  async updateMemberRole(orgId: string, memberId: string, role: ConfigurableOrgRole) {
+    const res = await apiClient.patch<
+      ApiSuccessResponse<{ member: PublicOrganizationMember }>
+    >(
+      `/api/v1/organizations/${encodeURIComponent(orgId)}/members/${encodeURIComponent(memberId)}/role`,
+      { role },
+    )
+    return res.data
+  },
+
+  async removeMember(orgId: string, memberId: string) {
+    const res = await apiClient.delete<ApiSuccessResponse<null>>(
+      `/api/v1/organizations/${encodeURIComponent(orgId)}/members/${encodeURIComponent(memberId)}`,
+    )
+    return res.data
+  },
+
+  async leaveOrganization(orgId: string) {
+    const res = await apiClient.post<ApiSuccessResponse<{ accessToken: string }>>(
+      `/api/v1/organizations/${encodeURIComponent(orgId)}/leave`,
+    )
+    return res.data
+  },
+
+  async transferOwnership(
+    orgId: string,
+    payload: { targetMemberId: string; fallbackRole: "admin" | "member" },
+  ) {
+    const res = await apiClient.post<ApiSuccessResponse<{ accessToken: string }>>(
+      `/api/v1/organizations/${encodeURIComponent(orgId)}/owner/transfer`,
+      payload,
+    )
+    return res.data
+  },
+
+  async listOrgInvitations(orgId: string) {
+    const res = await apiClient.get<
+      ApiSuccessResponse<{ invitations: PublicOrganizationInvitation[] }>
+    >(`/api/v1/organizations/${encodeURIComponent(orgId)}/invitations`)
+    return res.data
+  },
+
+  async inviteMember(orgId: string, payload: { email: string; role: ConfigurableOrgRole }) {
+    const res = await apiClient.post<
+      ApiSuccessResponse<{ invitation: PublicOrganizationInvitation }>
+    >(`/api/v1/organizations/${encodeURIComponent(orgId)}/invitations`, payload)
+    return res.data
+  },
+
+  async resendInvitation(orgId: string, invitationId: string) {
+    const res = await apiClient.post<
+      ApiSuccessResponse<{ invitation: PublicOrganizationInvitation }>
+    >(
+      `/api/v1/organizations/${encodeURIComponent(orgId)}/invitations/${encodeURIComponent(invitationId)}/resend`,
+    )
+    return res.data
+  },
+
+  async revokeInvitation(orgId: string, invitationId: string) {
+    const res = await apiClient.delete<ApiSuccessResponse<null>>(
+      `/api/v1/organizations/${encodeURIComponent(orgId)}/invitations/${encodeURIComponent(invitationId)}`,
+    )
+    return res.data
+  },
+
+  async getPermissionMatrix(orgId: string) {
+    const res = await apiClient.get<ApiSuccessResponse<OrgPermissionMatrix>>(
+      `/api/v1/organizations/${encodeURIComponent(orgId)}/permissions`,
+    )
+    return res.data
+  },
+
+  async updateRolePermissions(
+    orgId: string,
+    payload: { role: ConfigurableOrgRole; permissions: OrgPermission[] },
+  ) {
+    const res = await apiClient.put<
+      ApiSuccessResponse<{ roles: Record<OrgRole, OrgPermission[]> }>
+    >(`/api/v1/organizations/${encodeURIComponent(orgId)}/permissions`, payload)
+    return res.data
+  },
+
+  async listActivity(
+    orgId: string,
+    params: { page?: number; limit?: number; action?: string } = {},
+  ) {
+    const res = await apiClient.get<ApiSuccessResponse<OrgActivityPageData>>(
+      `/api/v1/organizations/${encodeURIComponent(orgId)}/activity`,
+      { params },
+    )
+    return res.data
+  },
+}
+
+export const invitationApi = {
+  async listMyInvitations() {
+    const res = await apiClient.get<
+      ApiSuccessResponse<{ invitations: PublicOrganizationInvitation[] }>
+    >("/api/v1/invitations/me")
+    return res.data
+  },
+
+  async previewInvitation(token: string) {
+    const res = await apiClient.post<
+      ApiSuccessResponse<{ invitation: PublicOrganizationInvitation }>
+    >("/api/v1/invitations/preview", { token })
+    return res.data
+  },
+
+  async acceptInvitation(payload: { token?: string; invitationId?: string }) {
+    const res = await apiClient.post<
+      ApiSuccessResponse<{
+        organization: PublicOrganization
+        role: OrgRole
+        permissions: OrgPermission[]
+        accessToken: string
+      }>
+    >("/api/v1/invitations/accept", payload)
+    return res.data
+  },
+
+  async rejectInvitation(payload: { token?: string; invitationId?: string }) {
+    const res = await apiClient.post<ApiSuccessResponse<null>>(
+      "/api/v1/invitations/reject",
+      payload,
+    )
+    return res.data
+  },
+}
+
+export const developerApi = {
+  async registerDeveloper(payload: {
+    email: string
+    password: string
+    name: string
+    companyName?: string
+  }) {
+    const res = await apiClient.post<ApiSuccessResponse<{ user: PublicUser }>>(
+      "/api/v1/developers/register",
+      payload,
+    )
+    return res.data
+  },
+
+  async enrollDeveloper(companyName?: string) {
+    const res = await apiClient.post<ApiSuccessResponse<{ user: PublicUser }>>(
+      "/api/v1/developers/enroll",
+      companyName ? { companyName } : {},
+    )
+    return res.data
+  },
+
+  async listApplications() {
+    const res = await apiClient.get<
+      ApiSuccessResponse<{ applications: PublicApplication[] }>
+    >("/api/v1/applications")
+    return res.data
+  },
+
+  async createApplication(payload: {
+    name: string
+    slug?: string
+    environment: AppEnvironment
+    description?: string | null
+  }) {
+    const res = await apiClient.post<
+      ApiSuccessResponse<{
+        application: PublicApplication
+        publishableKey: PublicApplicationApiKey
+        secretKey: { key: PublicApplicationApiKey; rawSecretKey: string }
+      }>
+    >("/api/v1/applications", payload)
+    return res.data
+  },
+
+  async getApplication(appId: string) {
+    const res = await apiClient.get<
+      ApiSuccessResponse<{ application: PublicApplication }>
+    >(`/api/v1/applications/${encodeURIComponent(appId)}`)
+    return res.data
+  },
+
+  async updateSettings(
+    appId: string,
+    payload: {
+      name?: string
+      description?: string | null
+      environment?: AppEnvironment
+      settings?: Partial<ApplicationSettings>
+    },
+  ) {
+    const res = await apiClient.patch<
+      ApiSuccessResponse<{ application: PublicApplication }>
+    >(`/api/v1/applications/${encodeURIComponent(appId)}/settings`, payload)
+    return res.data
+  },
+
+  async updateDomains(appId: string, allowedDomains: string[]) {
+    const res = await apiClient.put<
+      ApiSuccessResponse<{ application: PublicApplication }>
+    >(`/api/v1/applications/${encodeURIComponent(appId)}/domains`, {
+      allowedDomains,
+    })
+    return res.data
+  },
+
+  async updateRedirects(appId: string, redirectUrls: string[]) {
+    const res = await apiClient.put<
+      ApiSuccessResponse<{ application: PublicApplication }>
+    >(`/api/v1/applications/${encodeURIComponent(appId)}/redirects`, {
+      redirectUrls,
+    })
+    return res.data
+  },
+
+  async deleteApplication(appId: string) {
+    const res = await apiClient.delete<ApiSuccessResponse<null>>(
+      `/api/v1/applications/${encodeURIComponent(appId)}`,
+    )
+    return res.data
+  },
+
+  async listApiKeys(appId: string) {
+    const res = await apiClient.get<
+      ApiSuccessResponse<{ apiKeys: PublicApplicationApiKey[] }>
+    >(`/api/v1/applications/${encodeURIComponent(appId)}/keys`)
+    return res.data
+  },
+
+  async createApiKey(
+    appId: string,
+    payload: {
+      name: string
+      keyType: ApiKeyType
+      scopes: ApiKeyScope[]
+      expiresInDays?: number | null
+    },
+  ) {
+    const res = await apiClient.post<
+      ApiSuccessResponse<{ apiKey: PublicApplicationApiKey; rawKey: string }>
+    >(`/api/v1/applications/${encodeURIComponent(appId)}/keys`, payload)
+    return res.data
+  },
+
+  async rotateApiKey(appId: string, keyId: string) {
+    const res = await apiClient.post<
+      ApiSuccessResponse<{ apiKey: PublicApplicationApiKey; rawKey: string }>
+    >(
+      `/api/v1/applications/${encodeURIComponent(appId)}/keys/${encodeURIComponent(keyId)}/rotate`,
+    )
+    return res.data
+  },
+
+  async revokeApiKey(appId: string, keyId: string) {
+    const res = await apiClient.delete<ApiSuccessResponse<null>>(
+      `/api/v1/applications/${encodeURIComponent(appId)}/keys/${encodeURIComponent(keyId)}`,
+    )
+    return res.data
+  },
+
+  async getAnalytics(appId: string, range: "24h" | "7d" | "30d" = "7d") {
+    const res = await apiClient.get<
+      ApiSuccessResponse<{ analytics: ApplicationUsageAnalytics }>
+    >(`/api/v1/applications/${encodeURIComponent(appId)}/analytics`, {
+      params: { range },
+    })
+    return res.data
+  },
+
+  async listEvents(
+    appId: string,
+    params: {
+      page?: number
+      limit?: number
+      status?: AppAuthEventStatus
+      search?: string
+    } = {},
+  ) {
+    const res = await apiClient.get<ApiSuccessResponse<AppAuthEventsPageData>>(
+      `/api/v1/applications/${encodeURIComponent(appId)}/events`,
+      { params },
     )
     return res.data
   },

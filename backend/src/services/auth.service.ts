@@ -7,6 +7,7 @@ import { IVerificationTokenRepository } from "../repositories/verification-token
 import { IOAuthRepository } from "../repositories/oauth.repository.js";
 import { IMfaRepository } from "../repositories/mfa.repository.js";
 import { ITrustedDeviceRepository } from "../repositories/trusted-device.repository.js";
+import { IOrganizationRepository } from "../repositories/organization.repository.js";
 import { TokenService } from "./token.service.js";
 import { IEmailService } from "./email.service.js";
 import { LoginHistoryService } from "./login-history.service.js";
@@ -48,6 +49,7 @@ export interface AuthServiceDeps {
   oauthRepository: IOAuthRepository;
   mfaRepository: IMfaRepository;
   trustedDeviceRepository: ITrustedDeviceRepository;
+  organizationRepository?: IOrganizationRepository;
   tokenService: TokenService;
   emailService: IEmailService;
   loginHistoryService: LoginHistoryService;
@@ -211,6 +213,24 @@ export class AuthService {
       this.deps.tokenService.generateOpaqueToken();
     const device = parseDeviceMeta(meta.userAgent);
 
+    let defaultOrgId: string | null = null;
+    let defaultOrgRole: "owner" | "admin" | "member" | "viewer" | null = null;
+    if (this.deps.organizationRepository) {
+      try {
+        const memberships = await this.deps.organizationRepository.listUserMemberships(user.id);
+        if (memberships.length > 0) {
+          defaultOrgId = memberships[0]!.organization.id;
+          defaultOrgRole = memberships[0]!.membership.role;
+        }
+      } catch (err) {
+        const pgCode = (err as { code?: string })?.code;
+        if (pgCode !== "42P01" && pgCode !== "42703") {
+          throw err;
+        }
+        logger.warn({ err }, "Organization tables not yet migrated; skipping default org resolution");
+      }
+    }
+
     const [session, oauthAccounts] = await Promise.all([
       this.deps.withTransaction(async (tx) => {
         const createdSession = await this.deps.sessionRepository.create(
@@ -224,6 +244,7 @@ export class AuthService {
             os: device.os,
             deviceType: device.deviceType,
             trustedDeviceId,
+            activeOrganizationId: defaultOrgId,
             expiresAt,
           },
           tx,
@@ -263,6 +284,7 @@ export class AuthService {
       email: user.email,
       emailVerified: user.email_verified,
       role: user.role ?? "user",
+      ...(defaultOrgId ? { orgId: defaultOrgId, orgRole: defaultOrgRole } : {}),
     });
 
     return {
@@ -540,12 +562,37 @@ export class AuthService {
 
       await this.deps.sessionRepository.touchLastUsed(session.id, newExpiresAt, tx);
 
+      let activeOrgId: string | null = session.active_organization_id ?? null;
+      let activeOrgRole: "owner" | "admin" | "member" | "viewer" | null = null;
+      if (activeOrgId && this.deps.organizationRepository) {
+        try {
+          const membership = await this.deps.organizationRepository.findMember(
+            activeOrgId,
+            user.id,
+            tx,
+          );
+          if (membership) {
+            activeOrgRole = membership.role;
+          } else {
+            activeOrgId = null;
+            await this.deps.sessionRepository.updateActiveOrganization(session.id, null, tx);
+          }
+        } catch (err) {
+          const pgCode = (err as { code?: string })?.code;
+          if (pgCode !== "42P01" && pgCode !== "42703") {
+            throw err;
+          }
+          activeOrgId = null;
+        }
+      }
+
       const accessToken = this.deps.tokenService.signAccessToken({
         sub: user.id,
         sid: session.id,
         email: user.email,
         emailVerified: user.email_verified,
         role: user.role ?? "user",
+        ...(activeOrgId ? { orgId: activeOrgId, orgRole: activeOrgRole } : {}),
       });
 
       return {
