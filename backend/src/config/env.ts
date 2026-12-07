@@ -78,6 +78,8 @@ const envSchema = z.object({
   TRUSTED_DEVICE_COOKIE_NAME: z.string().min(1).default("gonabase_trusted_device"),
 
   EMAIL_FROM: z.string().min(1).default("GoNaBase <no-reply@gonabase.local>"),
+  BREVO_API_KEY: z.string().optional().transform((v) => (v && v.trim() ? v.trim() : undefined)),
+  RESEND_API_KEY: z.string().optional().transform((v) => (v && v.trim() ? v.trim() : undefined)),
   SMTP_HOST: z.string().optional().transform((v) => (v && v.trim() ? v.trim() : undefined)),
   SMTP_PORT: z.coerce.number().int().positive().default(587),
   SMTP_SECURE: booleanFromString.default(false),
@@ -131,8 +133,15 @@ function loadEnv(): Env {
     throw new Error("MFA_ENCRYPTION_KEY must be explicitly set in production");
   }
 
-  if (parsed.data.NODE_ENV === "production" && !parsed.data.SMTP_HOST) {
-    throw new Error("SMTP_HOST must be configured in production to avoid logging tokens");
+  if (
+    parsed.data.NODE_ENV === "production" &&
+    !parsed.data.BREVO_API_KEY &&
+    !parsed.data.RESEND_API_KEY &&
+    !parsed.data.SMTP_HOST
+  ) {
+    throw new Error(
+      "An email provider (BREVO_API_KEY, RESEND_API_KEY, or SMTP_HOST) must be configured in production",
+    );
   }
 
   return {

@@ -20,11 +20,22 @@ You already have Neon configured and migrations `001`–`005` applied.
 
 ---
 
-## Step 2: Free Transactional SMTP (Brevo or Resend)
+## Step 2: Free Transactional SMTP (Gmail App Password, Brevo, or Resend)
 
 `NODE_ENV=production` requires `SMTP_HOST` so verification links, OTP codes, magic links, and organization invitations are delivered by email.
 
-- **Option A — Brevo (No domain required to start, 300/day free)**:
+- **Option A — Gmail App Password (No custom domain required, ~500/day free)**:
+  1. Enable **2-Step Verification** on your Google Account.
+  2. Go to [myaccount.google.com/apppasswords](https://myaccount.google.com/apppasswords), create an App Password (e.g., `GoNaBase`), and copy the 16-character password (no spaces).
+  3. Set:
+     - `EMAIL_FROM="GoNaBase <your-email@gmail.com>"`
+     - `SMTP_HOST=smtp.gmail.com`
+     - `SMTP_PORT=465`
+     - `SMTP_SECURE=true`
+     - `SMTP_USER=your-email@gmail.com`
+     - `SMTP_PASS=<16-char-app-password>`
+
+- **Option B — Brevo (Single-sender verification, 300/day free)**:
   1. Sign up at [brevo.com](https://www.brevo.com) → **SMTP & API** → **SMTP** tab.
   2. Copy:
      - `SMTP_HOST=smtp-relay.brevo.com`
@@ -48,10 +59,12 @@ You already have Neon configured and migrations `001`–`005` applied.
 3. Configure the service:
    - **Root Directory**: `backend`
    - **Runtime**: `Node` (or `Docker` using `backend/Dockerfile`)
-   - **Build Command**: `npm ci && npm run build`
+   - **Build Command**: `npm ci --include=dev && npm run build`
    - **Start Command**: `npm start`
    - **Health Check Path**: `/health`
    - **Instance Type**: `Free`
+
+   > Why `--include=dev`? Because setting `NODE_ENV=production` in Render causes `npm ci` to skip `devDependencies` (`@types/*` and `typescript`) during the build step unless `--include=dev` is passed.
 4. Add these **Environment Variables** in Render:
    ```env
    NODE_ENV=production
