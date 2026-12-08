@@ -174,7 +174,7 @@ function WorkspaceShellInner({
           <SidebarMenu>
             <SidebarMenuItem>
               <SidebarMenuButton size="lg" asChild tooltip="GoNaBase Home">
-                <Link href="/">
+                <Link href="/dashboard" aria-label="GoNaBase Home">
                   <span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-primary text-primary-foreground">
                     <DatabaseIcon className="size-4" aria-hidden="true" />
                   </span>
@@ -197,8 +197,8 @@ function WorkspaceShellInner({
             <SidebarGroupContent>
               <SidebarMenu>
                 <SidebarMenuItem>
-                  <SidebarMenuButton asChild isActive={pathname === "/"} tooltip="Home">
-                    <Link href="/">
+                  <SidebarMenuButton asChild isActive={pathname === "/dashboard"} tooltip="Home">
+                    <Link href="/dashboard" aria-label="Home">
                       <HomeIcon />
                       <span>Home</span>
                     </Link>
@@ -219,7 +219,7 @@ function WorkspaceShellInner({
                       isActive={item.isActive}
                       tooltip={item.title}
                     >
-                      <Link href={item.href}>
+                      <Link href={item.href} aria-label={item.title}>
                         <item.icon />
                         <span>{item.title}</span>
                       </Link>
@@ -244,7 +244,7 @@ function WorkspaceShellInner({
                       isActive={item.isActive}
                       tooltip={item.title}
                     >
-                      <Link href={item.href}>
+                      <Link href={item.href} aria-label={item.title}>
                         <item.icon />
                         <span>{item.title}</span>
                       </Link>
@@ -268,7 +268,7 @@ function WorkspaceShellInner({
                     isActive={pathname.startsWith("/developer")}
                     tooltip="Applications & Keys"
                   >
-                    <Link href="/developer/apps">
+                    <Link href="/developer/apps" aria-label="Applications & Keys">
                       <Code2Icon />
                       <span>Applications &amp; Keys</span>
                     </Link>
@@ -289,7 +289,7 @@ function WorkspaceShellInner({
                       isActive={pathname === "/admin/users"}
                       tooltip="User Directory"
                     >
-                      <Link href="/admin/users">
+                      <Link href="/admin/users" aria-label="User Directory">
                         <UsersIcon />
                         <span>User Directory</span>
                       </Link>
@@ -305,7 +305,7 @@ function WorkspaceShellInner({
           <SidebarMenu>
             <SidebarMenuItem>
               <SidebarMenuButton size="lg" asChild tooltip={user.name || user.email}>
-                <Link href="/profile">
+                <Link href="/profile" aria-label={user.name || user.email}>
                   <Avatar className="size-8 shrink-0">
                     {user.avatarUrl && (
                       <AvatarImage src={user.avatarUrl} alt={user.name || user.email} />
@@ -338,7 +338,21 @@ function WorkspaceShellInner({
               <BreadcrumbList className="flex-nowrap">
                 <BreadcrumbItem className="hidden shrink-0 sm:inline-flex">
                   <BreadcrumbLink asChild>
-                    <Link href="/">{section}</Link>
+                    <Link
+                      href={
+                        section === "Developer Platform"
+                          ? "/developer/apps"
+                          : section === "Administration"
+                            ? "/admin/users"
+                            : section === "Organization"
+                              ? "/org/members"
+                              : section === "Identity & Security"
+                                ? "/profile"
+                                : "/dashboard"
+                      }
+                    >
+                      {section}
+                    </Link>
                   </BreadcrumbLink>
                 </BreadcrumbItem>
                 <BreadcrumbSeparator className="hidden shrink-0 sm:inline-flex" />
@@ -382,14 +396,14 @@ function WorkspaceShellInner({
           </div>
         </header>
 
-        <main className="mx-auto flex w-full max-w-5xl flex-1 flex-col gap-6 px-4 py-6 sm:px-6">
+        <div className="mx-auto flex w-full min-w-0 max-w-5xl flex-1 flex-col gap-6 px-4 py-6 sm:px-6">
           <div className="flex flex-col gap-1">
             <h1 className="text-2xl font-semibold tracking-tight">{title}</h1>
             <p className="text-sm text-muted-foreground">{description}</p>
           </div>
 
           {children}
-        </main>
+        </div>
       </SidebarInset>
     </SidebarProvider>
   )

@@ -89,7 +89,7 @@ export function OAuthButtons({ mode = "signin", disabled }: OAuthButtonsProps) {
             type="button"
             variant="outline"
             size="lg"
-            className="w-full"
+            className="h-10 w-full cursor-pointer border-border/80 bg-background/80 font-medium shadow-xs transition-colors hover:bg-accent/70"
             disabled={disabled}
             onClick={() => handleOAuth("google")}
           >
@@ -102,7 +102,7 @@ export function OAuthButtons({ mode = "signin", disabled }: OAuthButtonsProps) {
             type="button"
             variant="outline"
             size="lg"
-            className="w-full"
+            className="h-10 w-full cursor-pointer border-border/80 bg-background/80 font-medium shadow-xs transition-colors hover:bg-accent/70"
             disabled={disabled}
             onClick={() => handleOAuth("github")}
           >

@@ -54,7 +54,7 @@ function OAuthCallbackContent() {
         }
         setLinkedDone(true)
         toast.success(`Connected ${linkedProvider} to your GoNaBase account.`)
-        router.replace("/")
+        router.replace("/dashboard")
       })()
       return
     }
@@ -73,7 +73,7 @@ function OAuthCallbackContent() {
           return
         }
         toast.success("Signed in to GoNaBase.")
-        router.replace("/")
+        router.replace("/dashboard")
       } catch (err) {
         const message =
           err instanceof ApiClientError
@@ -89,7 +89,7 @@ function OAuthCallbackContent() {
     return (
       <MfaChallengeCard
         challengeToken={mfaChallengeToken}
-        onVerified={() => router.replace("/")}
+        onVerified={() => router.replace("/dashboard")}
         onCancel={() => router.replace("/login")}
       />
     )

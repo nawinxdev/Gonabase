@@ -47,7 +47,7 @@ export function PublicOnlyRoute({ children }: { children: React.ReactNode }) {
 
   React.useEffect(() => {
     if (!isLoading && isAuthenticated) {
-      router.replace("/")
+      router.replace("/dashboard")
     }
   }, [isLoading, isAuthenticated, router])
 

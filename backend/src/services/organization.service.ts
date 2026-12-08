@@ -487,16 +487,17 @@ export class OrganizationService {
         tx,
       );
 
-      return created;
-    });
+      // Send inside the transaction so SMTP failures roll back the invitation and audit log.
+      await this.deps.emailService.sendOrganizationInvitationEmail({
+        email: normalizedEmail,
+        organizationName: org.name,
+        inviterName: inviter.name || inviter.email,
+        role: input.role,
+        rawToken,
+        expiresHours: env.ORG_INVITATION_TTL_HOURS,
+      });
 
-    await this.deps.emailService.sendOrganizationInvitationEmail({
-      email: normalizedEmail,
-      organizationName: org.name,
-      inviterName: inviter.name || inviter.email,
-      role: input.role,
-      rawToken,
-      expiresHours: env.ORG_INVITATION_TTL_HOURS,
+      return created;
     });
 
     const details = await this.deps.organizationRepository.findInvitationById(invitation.id);
@@ -552,15 +553,15 @@ export class OrganizationService {
         },
         tx,
       );
-    });
 
-    await this.deps.emailService.sendOrganizationInvitationEmail({
-      email: existing.email,
-      organizationName: existing.organization_name,
-      inviterName: inviter?.name || inviter?.email || "A teammate",
-      role: existing.role,
-      rawToken,
-      expiresHours: env.ORG_INVITATION_TTL_HOURS,
+      await this.deps.emailService.sendOrganizationInvitationEmail({
+        email: existing.email,
+        organizationName: existing.organization_name,
+        inviterName: inviter?.name || inviter?.email || "A teammate",
+        role: existing.role,
+        rawToken,
+        expiresHours: env.ORG_INVITATION_TTL_HOURS,
+      });
     });
 
     const updated = await this.deps.organizationRepository.findInvitationById(invitationId);

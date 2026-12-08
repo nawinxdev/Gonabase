@@ -115,7 +115,7 @@ export default function LoginPage() {
         return
       }
       toast.success("Signed in to GoNaBase.")
-      router.replace("/")
+      router.replace("/dashboard")
     } catch (err) {
       if (err instanceof ApiClientError) {
         if (err.code === "EMAIL_NOT_VERIFIED") {
@@ -176,7 +176,7 @@ export default function LoginPage() {
         return
       }
       toast.success("Signed in with email code.")
-      router.replace("/")
+      router.replace("/dashboard")
     } catch (err) {
       const message =
         err instanceof ApiClientError ? err.message : "Invalid or expired code."
@@ -227,16 +227,18 @@ export default function LoginPage() {
         {mfaChallengeToken ? (
           <MfaChallengeCard
             challengeToken={mfaChallengeToken}
-            onVerified={() => router.replace("/")}
+            onVerified={() => router.replace("/dashboard")}
             onCancel={() => {
               setMfaChallengeToken(null)
               setFormError(null)
             }}
           />
         ) : (
-          <Card>
-            <CardHeader>
-              <CardTitle className="text-xl">Sign in</CardTitle>
+          <Card className="border-border/80 bg-card/95 shadow-lg shadow-primary/5 backdrop-blur-sm">
+            <CardHeader className="space-y-1.5 pb-4">
+              <CardTitle className="text-2xl font-semibold tracking-tight">
+                Welcome back
+              </CardTitle>
               <CardDescription>
                 Sign in with Google, GitHub, or your email credentials.
               </CardDescription>

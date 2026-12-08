@@ -34,7 +34,7 @@ function AdminUsersPageContent() {
         </EmptyHeader>
         <EmptyContent>
           <Button asChild variant="outline">
-            <Link href="/">Back to Profile</Link>
+            <Link href="/dashboard">Back to Workspace</Link>
           </Button>
         </EmptyContent>
       </Empty>

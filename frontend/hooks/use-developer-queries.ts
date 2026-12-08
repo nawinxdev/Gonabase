@@ -114,7 +114,9 @@ export function useDeleteAppMutation() {
   const queryClient = useQueryClient()
   return useMutation({
     mutationFn: (appId: string) => developerApi.deleteApplication(appId),
-    onSuccess: () => {
+    onSuccess: (_res, appId) => {
+      void queryClient.cancelQueries({ queryKey: devQueryKeys.app(appId) })
+      queryClient.removeQueries({ queryKey: devQueryKeys.app(appId) })
       void queryClient.invalidateQueries({ queryKey: devQueryKeys.apps })
     },
   })

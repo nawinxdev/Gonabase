@@ -56,9 +56,11 @@ export default function ForgotPasswordPage() {
   return (
     <PublicOnlyRoute>
       <AuthShell>
-        <Card>
-          <CardHeader>
-            <CardTitle className="text-xl">Forgot password</CardTitle>
+        <Card className="border-border/80 bg-card/95 shadow-lg shadow-primary/5 backdrop-blur-sm">
+          <CardHeader className="space-y-1.5 pb-4">
+            <CardTitle className="text-2xl font-semibold tracking-tight">
+              Reset your password
+            </CardTitle>
             <CardDescription>
               Enter your account email and we will send a single-use reset link.
             </CardDescription>

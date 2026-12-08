@@ -41,9 +41,11 @@ export function CreateOrgDialog({
   const [name, setName] = React.useState("")
   const [slug, setSlug] = React.useState("")
   const [slugEdited, setSlugEdited] = React.useState(false)
+  const [errorMessage, setErrorMessage] = React.useState<string | null>(null)
   const createMutation = useCreateOrganizationMutation()
 
   function handleNameChange(nextName: string) {
+    setErrorMessage(null)
     setName(nextName)
     if (!slugEdited) {
       setSlug(toSlug(nextName))
@@ -54,12 +56,16 @@ export function CreateOrgDialog({
     setName("")
     setSlug("")
     setSlugEdited(false)
+    setErrorMessage(null)
   }
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault()
+    setErrorMessage(null)
     if (name.trim().length < 2) {
-      toast.error("Organization name must be at least 2 characters.")
+      const msg = "Organization name must be at least 2 characters."
+      setErrorMessage(msg)
+      toast.error(msg)
       return
     }
 
@@ -77,6 +83,7 @@ export function CreateOrgDialog({
         err instanceof ApiClientError
           ? err.message
           : "Could not create organization."
+      setErrorMessage(msg)
       toast.error(msg)
     }
   }
@@ -100,7 +107,15 @@ export function CreateOrgDialog({
           </DialogDescription>
         </DialogHeader>
 
-        <form onSubmit={(e) => void handleSubmit(e)} className="space-y-4">
+        <form noValidate onSubmit={(e) => void handleSubmit(e)} className="space-y-4">
+          {errorMessage && (
+            <div
+              role="alert"
+              className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-xs text-destructive"
+            >
+              {errorMessage}
+            </div>
+          )}
           <FieldGroup>
             <Field>
               <FieldLabel htmlFor="create-org-name">Organization name</FieldLabel>

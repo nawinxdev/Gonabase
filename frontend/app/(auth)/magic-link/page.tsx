@@ -50,7 +50,7 @@ function MagicLinkContent() {
           return
         }
         toast.success("Signed in with magic link.")
-        router.replace("/")
+        router.replace("/dashboard")
       } catch (err) {
         const message =
           err instanceof ApiClientError
@@ -67,7 +67,7 @@ function MagicLinkContent() {
     return (
       <MfaChallengeCard
         challengeToken={mfaChallengeToken}
-        onVerified={() => router.replace("/")}
+        onVerified={() => router.replace("/dashboard")}
         onCancel={() => router.replace("/login")}
       />
     )

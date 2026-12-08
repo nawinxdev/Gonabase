@@ -112,7 +112,9 @@ export function useDeleteOrganizationMutation(orgId: string) {
     mutationFn: () => orgApi.deleteOrganization(orgId),
     onSuccess: (res) => {
       setAccessToken(res.data.accessToken)
-      void queryClient.invalidateQueries({ queryKey: ["orgs"] })
+      void queryClient.cancelQueries({ queryKey: ["orgs", orgId] })
+      queryClient.removeQueries({ queryKey: ["orgs", orgId] })
+      void queryClient.invalidateQueries({ queryKey: orgQueryKeys.myOrganizations })
     },
   })
 }

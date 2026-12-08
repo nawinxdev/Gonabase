@@ -149,8 +149,8 @@ function ApiKeysTab({ appId }: { appId: string }) {
   }
 
   return (
-    <div className="space-y-4">
-      <div className="flex items-center justify-between gap-3">
+    <div className="min-w-0 space-y-4">
+      <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h2 className="text-base font-semibold">API Keys</h2>
           <p className="text-xs text-muted-foreground">
@@ -169,7 +169,8 @@ function ApiKeysTab({ appId }: { appId: string }) {
           {keysQuery.isLoading ? (
             <Skeleton className="h-44 w-full" />
           ) : (
-            <Table>
+            <div className="w-full overflow-x-auto">
+              <Table>
               <TableHeader>
                 <TableRow>
                   <TableHead>Name</TableHead>
@@ -191,7 +192,7 @@ function ApiKeysTab({ appId }: { appId: string }) {
                     </TableCell>
                     <TableCell className="font-mono text-xs">
                       <div className="flex items-center gap-1.5">
-                        <span>
+                        <span className="max-w-[220px] truncate" title={k.publishableKey ?? `${k.keyPrefix}••••••`}>
                           {k.publishableKey ? k.publishableKey : `${k.keyPrefix}••••••`}
                         </span>
                         {k.publishableKey && (
@@ -280,6 +281,7 @@ function ApiKeysTab({ appId }: { appId: string }) {
                 ))}
               </TableBody>
             </Table>
+            </div>
           )}
         </CardContent>
       </Card>

@@ -99,8 +99,8 @@ export function OrgSwitcher({ enabled }: { enabled: boolean }) {
               </span>
               <span className="truncate text-xs text-muted-foreground capitalize">
                 {activeSummary
-                  ? `${activeSummary.role} · ${activeSummary.memberCount} member${
-                      activeSummary.memberCount === 1 ? "" : "s"
+                  ? `${activeSummary.role} · ${activeSummary.memberCount} ${
+                      activeSummary.memberCount === 1 ? "member" : "members"
                     }`
                   : "Create or join a workspace"}
               </span>

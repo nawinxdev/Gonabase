@@ -69,11 +69,46 @@ interface RetryableRequestConfig extends InternalAxiosRequestConfig {
 
 // Store short-lived access JWT strictly in memory (never localStorage)
 let accessToken: string | null = null
+let lastRefreshedAt = 0
+let lastRefreshedSessionId: string | null = null
 let activeRefreshPromise: Promise<RefreshResponseData | null> | null = null
 let onSessionExpiredCallback: (() => void) | null = null
+let sessionExpiredNotified = false
+
+const authChannel =
+  typeof window !== "undefined" && "BroadcastChannel" in window
+    ? new BroadcastChannel("gonabase_auth_sync")
+    : null
+
+if (authChannel) {
+  authChannel.onmessage = (
+    event: MessageEvent<{
+      type?: string
+      accessToken?: string | null
+      sessionId?: string | null
+    }>,
+  ) => {
+    if (event.data?.type === "TOKEN_REFRESHED" && event.data.accessToken) {
+      accessToken = event.data.accessToken
+      lastRefreshedAt = Date.now()
+      lastRefreshedSessionId = event.data.sessionId ?? null
+      sessionExpiredNotified = false
+    } else if (event.data?.type === "SESSION_CLEARED") {
+      accessToken = null
+      lastRefreshedAt = 0
+      lastRefreshedSessionId = null
+    }
+  }
+}
 
 export function setAccessToken(token: string | null): void {
   accessToken = token
+  if (token) {
+    sessionExpiredNotified = false
+  } else {
+    lastRefreshedAt = 0
+    lastRefreshedSessionId = null
+  }
 }
 
 export function getAccessToken(): string | null {
@@ -126,28 +161,63 @@ function normalizeAxiosError(error: unknown): ApiClientError {
   return new ApiClientError("An unexpected error occurred.", 500, "UNKNOWN_ERROR")
 }
 
+async function postRefreshOnce(): Promise<RefreshResponseData | null> {
+  const response = await apiClient.post<ApiSuccessResponse<RefreshResponseData>>(
+    "/api/v1/auth/refresh",
+    undefined,
+    { _skipAuthRefresh: true } as RetryableRequestConfig,
+  )
+  const data = response.data?.data
+  if (!data?.accessToken) {
+    return null
+  }
+  return data
+}
+
 export async function refreshAccessToken(): Promise<RefreshResponseData | null> {
   if (activeRefreshPromise) {
     return activeRefreshPromise
   }
 
-  activeRefreshPromise = (async () => {
+  const runRefresh = async (): Promise<RefreshResponseData | null> => {
     try {
-      const response = await apiClient.post<ApiSuccessResponse<RefreshResponseData>>(
-        "/api/v1/auth/refresh",
-        undefined,
-        { _skipAuthRefresh: true } as RetryableRequestConfig,
-      )
-      const data = response.data?.data
+      // If another tab just refreshed within the last 5 seconds, reuse its broadcast token.
+      if (
+        accessToken &&
+        lastRefreshedSessionId &&
+        Date.now() - lastRefreshedAt < 5_000
+      ) {
+        return { accessToken, sessionId: lastRefreshedSessionId }
+      }
+
+      const data = await postRefreshOnce()
       if (!data?.accessToken) {
         setAccessToken(null)
         return null
       }
       setAccessToken(data.accessToken)
+      lastRefreshedAt = Date.now()
+      lastRefreshedSessionId = data.sessionId
+      authChannel?.postMessage({
+        type: "TOKEN_REFRESHED",
+        accessToken: data.accessToken,
+        sessionId: data.sessionId,
+      })
+      // Allow BroadcastChannel listeners in waiting tabs to receive the new token before releasing the lock.
+      await new Promise((resolve) => setTimeout(resolve, 25))
       return data
     } catch {
       setAccessToken(null)
       return null
+    }
+  }
+
+  activeRefreshPromise = (async () => {
+    try {
+      if (typeof navigator !== "undefined" && navigator.locks?.request) {
+        return await navigator.locks.request("gonabase_refresh_lock", runRefresh)
+      }
+      return await runRefresh()
     } finally {
       activeRefreshPromise = null
     }
@@ -183,7 +253,11 @@ apiClient.interceptors.response.use(
         originalConfig.headers.Authorization = `Bearer ${refreshed.accessToken}`
         return apiClient.request(originalConfig)
       }
-      onSessionExpiredCallback?.()
+      if (!sessionExpiredNotified) {
+        sessionExpiredNotified = true
+        authChannel?.postMessage({ type: "SESSION_CLEARED" })
+        onSessionExpiredCallback?.()
+      }
     }
 
     return Promise.reject(normalizeAxiosError(error))

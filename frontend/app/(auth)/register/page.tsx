@@ -94,9 +94,11 @@ export default function RegisterPage() {
   return (
     <PublicOnlyRoute>
       <AuthShell>
-        <Card>
-          <CardHeader>
-            <CardTitle className="text-xl">Create account</CardTitle>
+        <Card className="border-border/80 bg-card/95 shadow-lg shadow-primary/5 backdrop-blur-sm">
+          <CardHeader className="space-y-1.5 pb-4">
+            <CardTitle className="text-2xl font-semibold tracking-tight">
+              Create your account
+            </CardTitle>
             <CardDescription>
               Sign up with Google, GitHub, or your email and password.
             </CardDescription>

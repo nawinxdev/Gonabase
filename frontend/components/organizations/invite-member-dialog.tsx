@@ -41,11 +41,16 @@ export function InviteMemberDialog({
 }: InviteMemberDialogProps) {
   const [email, setEmail] = React.useState("")
   const [role, setRole] = React.useState<ConfigurableOrgRole>("member")
+  const [errorMessage, setErrorMessage] = React.useState<string | null>(null)
   const inviteMutation = useInviteMemberMutation(orgId)
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault()
-    if (!email.trim()) return
+    setErrorMessage(null)
+    if (!email.trim()) {
+      setErrorMessage("Email address is required.")
+      return
+    }
 
     try {
       await inviteMutation.mutateAsync({
@@ -55,16 +60,24 @@ export function InviteMemberDialog({
       toast.success(`Invitation sent to ${email.trim()}.`)
       setEmail("")
       setRole("member")
+      setErrorMessage(null)
       onOpenChange(false)
     } catch (err) {
       const msg =
         err instanceof ApiClientError ? err.message : "Failed to send invitation."
+      setErrorMessage(msg)
       toast.error(msg)
     }
   }
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
+    <Dialog
+      open={open}
+      onOpenChange={(next) => {
+        if (!next) setErrorMessage(null)
+        onOpenChange(next)
+      }}
+    >
       <DialogContent className="sm:max-w-md">
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
@@ -77,7 +90,15 @@ export function InviteMemberDialog({
           </DialogDescription>
         </DialogHeader>
 
-        <form onSubmit={(e) => void handleSubmit(e)} className="space-y-4">
+        <form noValidate onSubmit={(e) => void handleSubmit(e)} className="space-y-4">
+          {errorMessage && (
+            <div
+              role="alert"
+              className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-xs text-destructive"
+            >
+              {errorMessage}
+            </div>
+          )}
           <FieldGroup>
             <Field>
               <FieldLabel htmlFor="invite-email">Email address</FieldLabel>

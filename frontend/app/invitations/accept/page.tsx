@@ -106,7 +106,7 @@ function TokenInvitationCard({ token }: { token: string }) {
         </CardHeader>
         <CardFooter>
           <Button asChild variant="outline">
-            <Link href="/">Return home</Link>
+            <Link href="/dashboard">Return to dashboard</Link>
           </Button>
         </CardFooter>
       </Card>
