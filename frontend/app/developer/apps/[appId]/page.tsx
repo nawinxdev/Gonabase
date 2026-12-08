@@ -8,6 +8,7 @@ import {
   ActivityIcon,
   ArrowLeftIcon,
   BarChart3Icon,
+  BookOpenIcon,
   CheckIcon,
   ChevronLeftIcon,
   ChevronRightIcon,
@@ -42,6 +43,7 @@ import type {
   PublicApplication,
 } from "@/types/auth"
 import { WorkspaceShell } from "@/components/dashboard/workspace-shell"
+import { IntegrationGuideTab } from "@/components/developer/integration-guide-tab"
 import { formatDateTime } from "@/components/dashboard/format"
 import {
   AlertDialog,
@@ -1124,6 +1126,10 @@ export default function ApplicationConsolePage() {
               <KeyRoundIcon className="mr-1.5 size-3.5" aria-hidden="true" />
               API Keys
             </TabsTrigger>
+            <TabsTrigger value="integration">
+              <BookOpenIcon className="mr-1.5 size-3.5" aria-hidden="true" />
+              Integration
+            </TabsTrigger>
             <TabsTrigger value="domains">
               <GlobeIcon className="mr-1.5 size-3.5" aria-hidden="true" />
               Domains &amp; Redirects
@@ -1144,6 +1150,9 @@ export default function ApplicationConsolePage() {
 
           <TabsContent value="keys" className="mt-4">
             <ApiKeysTab appId={app.id} />
+          </TabsContent>
+          <TabsContent value="integration" className="mt-4">
+            <IntegrationGuideTab app={app} />
           </TabsContent>
           <TabsContent value="domains" className="mt-4">
             <DomainsRedirectsTab app={app} />
