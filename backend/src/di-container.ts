@@ -33,6 +33,7 @@ import { PasswordlessService } from "./services/passwordless.service.js";
 import { MfaService } from "./services/mfa.service.js";
 import { SessionService } from "./services/session.service.js";
 import { DeviceService } from "./services/device.service.js";
+import { CloudinaryAvatarStorageService } from "./services/avatar-storage.service.js";
 import { UserService } from "./services/user.service.js";
 import { AdminService } from "./services/admin.service.js";
 import { AuthController } from "./controllers/auth.controller.js";
@@ -220,6 +221,8 @@ export function createContainer(overrides: ContainerOverrides = {}): AppContaine
 
   const deviceService = new DeviceService(trustedDeviceRepository, tokenService);
 
+  const avatarStorage = new CloudinaryAvatarStorageService();
+
   const userService = new UserService(
     userRepository,
     oauthRepository,
@@ -230,6 +233,7 @@ export function createContainer(overrides: ContainerOverrides = {}): AppContaine
     tokenService,
     emailService,
     withTransaction,
+    avatarStorage,
   );
 
   const adminService = new AdminService(

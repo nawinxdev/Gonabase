@@ -21,6 +21,7 @@ import {
 } from "../utils/errors.js";
 import { hashPassword, verifyPassword } from "../utils/crypto.js";
 import { TransactionRunner } from "./auth.service.js";
+import { IAvatarStorageService } from "./avatar-storage.service.js";
 
 const EMAIL_CHANGE_TTL_MS = 60 * 60 * 1000;
 
@@ -35,6 +36,7 @@ export class UserService {
     private readonly tokenService: TokenService,
     private readonly emailService: IEmailService,
     private readonly withTransaction: TransactionRunner,
+    private readonly avatarStorage?: IAvatarStorageService,
   ) {}
 
   async getProfile(userId: string): Promise<PublicUser> {
@@ -76,8 +78,17 @@ export class UserService {
   }
 
   async uploadAvatar(userId: string, dataUrl: string): Promise<PublicUser> {
+    let storedAvatarUrl = dataUrl;
+    if (this.avatarStorage?.isConfigured()) {
+      storedAvatarUrl = await this.avatarStorage.uploadAvatar(userId, dataUrl);
+    } else if (dataUrl.length > 700_000) {
+      throw new ValidationError(
+        "Avatar image must be smaller than 500 KB when cloud storage is not configured",
+      );
+    }
+
     const [updated, accounts] = await Promise.all([
-      this.userRepository.setAvatarUrl(userId, dataUrl),
+      this.userRepository.setAvatarUrl(userId, storedAvatarUrl),
       this.oauthRepository.findAccountsByUserId(userId),
     ]);
 
@@ -92,6 +103,15 @@ export class UserService {
   }
 
   async removeAvatar(userId: string): Promise<PublicUser> {
+    const existing = await this.userRepository.findById(userId);
+    if (!existing) {
+      throw new NotFoundError("User not found", "USER_NOT_FOUND");
+    }
+
+    if (this.avatarStorage?.isConfigured()) {
+      await this.avatarStorage.deleteAvatar(userId, existing.avatar_url);
+    }
+
     const [updated, accounts] = await Promise.all([
       this.userRepository.setAvatarUrl(userId, null),
       this.oauthRepository.findAccountsByUserId(userId),

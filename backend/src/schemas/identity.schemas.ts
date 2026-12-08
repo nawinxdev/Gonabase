@@ -109,7 +109,7 @@ export const uploadAvatarSchema = z.object({
         /^data:image\/(png|jpeg|jpg|webp);base64,[A-Za-z0-9+/=]+$/,
         "Avatar must be a valid PNG, JPEG, or WebP base64 image",
       )
-      .max(700_000, "Avatar image must be smaller than 500 KB")
+      .max(2_800_000, "Avatar image must be smaller than 2 MB")
       .refine(hasValidImageMagicBytes, {
         message: "Avatar file contents do not match a valid PNG, JPEG, or WebP image",
       }),

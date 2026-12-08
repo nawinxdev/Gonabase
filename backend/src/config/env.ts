@@ -85,6 +85,20 @@ const envSchema = z.object({
   SMTP_SECURE: booleanFromString.default(false),
   SMTP_USER: z.string().optional().transform((v) => (v && v.trim() ? v.trim() : undefined)),
   SMTP_PASS: z.string().optional().transform((v) => (v && v.trim() ? v.trim() : undefined)),
+
+  CLOUDINARY_CLOUD_NAME: z
+    .string()
+    .optional()
+    .transform((v) => (v && v.trim() ? v.trim() : undefined)),
+  CLOUDINARY_API_KEY: z
+    .string()
+    .optional()
+    .transform((v) => (v && v.trim() ? v.trim() : undefined)),
+  CLOUDINARY_API_SECRET: z
+    .string()
+    .optional()
+    .transform((v) => (v && v.trim() ? v.trim() : undefined)),
+  CLOUDINARY_FOLDER: z.string().min(1).default("gonabase/avatars"),
 });
 
 export type Env = Omit<z.infer<typeof envSchema>, "COOKIE_SAME_SITE"> & {

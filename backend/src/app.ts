@@ -99,8 +99,8 @@ export function createApp(container: AppContainer = createContainer()): Express 
   );
   app.use(compression());
   app.use(cookieParser());
-  app.use(express.json({ limit: "1mb" }));
-  app.use(express.urlencoded({ extended: true, limit: "1mb" }));
+  app.use(express.json({ limit: "4mb" }));
+  app.use(express.urlencoded({ extended: true, limit: "4mb" }));
   app.use(requestLogger);
   app.use(apiLimiter);
 

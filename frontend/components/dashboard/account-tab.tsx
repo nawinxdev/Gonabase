@@ -194,8 +194,8 @@ export function AccountTab({
       toast.error("Select a PNG, JPEG, or WebP image.")
       return
     }
-    if (file.size > 450 * 1024) {
-      toast.error("Image must be smaller than 450 KB.")
+    if (file.size > 2 * 1024 * 1024) {
+      toast.error("Image must be smaller than 2 MB.")
       return
     }
 
