@@ -17,6 +17,7 @@ import {
 } from "lucide-react"
 import { ThemeToggle } from "@/components/auth/theme-toggle"
 import { LandingPreview } from "@/components/landing/landing-preview"
+import { LandingVideoShowcase } from "@/components/landing/landing-video-showcase"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import {
@@ -112,6 +113,12 @@ export default function LandingPage() {
           </Link>
 
           <nav aria-label="Landing navigation" className="hidden items-center gap-6 text-sm md:flex">
+            <a
+              href="#demo"
+              className="text-muted-foreground transition-colors hover:text-foreground"
+            >
+              Demo
+            </a>
             <a
               href="#features"
               className="text-muted-foreground transition-colors hover:text-foreground"
@@ -236,6 +243,9 @@ export default function LandingPage() {
             ))}
           </div>
         </section>
+
+        {/* Video / Product Walkthrough Section */}
+        <LandingVideoShowcase />
 
         {/* Features Bento Grid */}
         <section id="features" className="mx-auto max-w-6xl px-4 py-16 sm:px-6 sm:py-24">

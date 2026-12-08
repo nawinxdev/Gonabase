@@ -7,12 +7,7 @@ import { useForm } from "react-hook-form"
 import { zodResolver } from "@hookform/resolvers/zod"
 import { REGEXP_ONLY_DIGITS } from "input-otp"
 import { toast } from "sonner"
-import {
-  AlertCircleIcon,
-  ArrowLeftIcon,
-  CheckCircle2Icon,
-  MailCheckIcon,
-} from "lucide-react"
+import { ArrowLeftIcon } from "lucide-react"
 import { AuthShell } from "@/components/auth/auth-shell"
 import { MfaChallengeCard } from "@/components/auth/mfa-challenge-card"
 import { OAuthButtons } from "@/components/auth/oauth-buttons"
@@ -34,7 +29,6 @@ import {
   type MagicLinkRequestFormValues,
   type OtpRequestFormValues,
 } from "@/schemas/auth.schemas"
-import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
 import {
   Card,
@@ -72,8 +66,6 @@ export default function LoginPage() {
   const requestMagicLinkMutation = useRequestMagicLinkMutation()
 
   const [authMode, setAuthMode] = React.useState<AuthMode>("password")
-  const [formError, setFormError] = React.useState<string | null>(null)
-  const [unverifiedEmail, setUnverifiedEmail] = React.useState<string | null>(null)
   const [mfaChallengeToken, setMfaChallengeToken] = React.useState<string | null>(null)
 
   const [otpEmailSentTo, setOtpEmailSentTo] = React.useState<string | null>(null)
@@ -97,17 +89,12 @@ export default function LoginPage() {
 
   function switchAuthMode(next: string) {
     setAuthMode(next as AuthMode)
-    setFormError(null)
-    setUnverifiedEmail(null)
     setOtpEmailSentTo(null)
     setOtpCode("")
     setMagicLinkSentTo(null)
   }
 
   async function onPasswordSubmit(values: LoginFormValues) {
-    setFormError(null)
-    setUnverifiedEmail(null)
-
     try {
       const res = await loginMutation.mutateAsync(values)
       if (res.data.mfaRequired) {
@@ -118,10 +105,16 @@ export default function LoginPage() {
       router.replace("/dashboard")
     } catch (err) {
       if (err instanceof ApiClientError) {
-        if (err.code === "EMAIL_NOT_VERIFIED") {
-          setUnverifiedEmail(values.email)
-          setFormError(err.message)
-          toast.error("Verify your email before signing in.")
+        if (err.code === "EMAIL_NOT_FOUND") {
+          toast.error("Email ID does not exist")
+          router.push(`/register?email=${encodeURIComponent(values.email)}`)
+        } else if (err.code === "EMAIL_NOT_VERIFIED") {
+          toast.error("Verify your email before signing in.", {
+            action: {
+              label: "Resend",
+              onClick: () => void handleResendVerification(values.email),
+            },
+          })
         } else if (err.errors.length > 0) {
           for (const fieldErr of err.errors) {
             if (fieldErr.field === "email" || fieldErr.field === "password") {
@@ -130,28 +123,28 @@ export default function LoginPage() {
           }
           toast.error("Check the highlighted fields.")
         } else {
-          setFormError(err.message)
           toast.error(err.message)
         }
       } else {
-        const message = "Unable to sign in right now. Try again."
-        setFormError(message)
-        toast.error(message)
+        toast.error("Unable to sign in right now. Try again.")
       }
     }
   }
 
   async function onRequestOtp(values: OtpRequestFormValues) {
-    setFormError(null)
     try {
       await requestOtpMutation.mutateAsync(values.email)
       setOtpEmailSentTo(values.email)
       setOtpCode("")
-      toast.success("If an account exists, a 6-digit code has been sent.")
+      toast.success("A 6-digit code has been sent to your email.")
     } catch (err) {
+      if (err instanceof ApiClientError && err.code === "EMAIL_NOT_FOUND") {
+        toast.error("Email ID does not exist")
+        router.push(`/register?email=${encodeURIComponent(values.email)}`)
+        return
+      }
       const message =
         err instanceof ApiClientError ? err.message : "Could not send verification code."
-      setFormError(message)
       toast.error(message)
     }
   }
@@ -159,10 +152,9 @@ export default function LoginPage() {
   async function onVerifyOtpSubmit(e: React.FormEvent) {
     e.preventDefault()
     if (!otpEmailSentTo) return
-    setFormError(null)
 
     if (!/^\d{6}$/.test(otpCode)) {
-      setFormError("Enter the 6-digit code sent to your email.")
+      toast.error("Enter the 6-digit code sent to your email.")
       return
     }
 
@@ -180,31 +172,32 @@ export default function LoginPage() {
     } catch (err) {
       const message =
         err instanceof ApiClientError ? err.message : "Invalid or expired code."
-      setFormError(message)
       toast.error(message)
     }
   }
 
   async function onRequestMagicLink(values: MagicLinkRequestFormValues) {
-    setFormError(null)
     try {
       await requestMagicLinkMutation.mutateAsync(values.email)
       setMagicLinkSentTo(values.email)
-      toast.success("If an account exists, a sign-in link has been sent.")
+      toast.success("A sign-in link has been sent to your email.")
     } catch (err) {
+      if (err instanceof ApiClientError && err.code === "EMAIL_NOT_FOUND") {
+        toast.error("Email ID does not exist")
+        router.push(`/register?email=${encodeURIComponent(values.email)}`)
+        return
+      }
       const message =
         err instanceof ApiClientError ? err.message : "Could not send magic sign-in link."
-      setFormError(message)
       toast.error(message)
     }
   }
 
-  async function handleResendVerification() {
-    if (!unverifiedEmail) return
+  async function handleResendVerification(email: string) {
     try {
-      await resendMutation.mutateAsync(unverifiedEmail)
-      toast.success("Verification email sent. Check your inbox or backend logs.")
-      router.push(`/verify-email?email=${encodeURIComponent(unverifiedEmail)}`)
+      await resendMutation.mutateAsync(email)
+      toast.success("Verification email sent. Check your inbox.")
+      router.push(`/verify-email?email=${encodeURIComponent(email)}`)
     } catch (err) {
       const message =
         err instanceof ApiClientError
@@ -230,7 +223,6 @@ export default function LoginPage() {
             onVerified={() => router.replace("/dashboard")}
             onCancel={() => {
               setMfaChallengeToken(null)
-              setFormError(null)
             }}
           />
         ) : (
@@ -246,45 +238,6 @@ export default function LoginPage() {
 
             <CardContent className="flex flex-col gap-5">
               <OAuthButtons mode="signin" disabled={isBusy} />
-
-              {formError && (
-                <Alert variant="destructive">
-                  <AlertCircleIcon aria-hidden="true" />
-                  <AlertTitle>
-                    {unverifiedEmail ? "Email not verified" : "Sign in failed"}
-                  </AlertTitle>
-                  <AlertDescription className="flex flex-col gap-3">
-                    <span>{formError}</span>
-                    {unverifiedEmail && (
-                      <div className="flex flex-wrap gap-2">
-                        <Button
-                          type="button"
-                          variant="outline"
-                          size="sm"
-                          onClick={handleResendVerification}
-                          disabled={resendMutation.isPending}
-                        >
-                          {resendMutation.isPending ? (
-                            <Spinner data-icon="inline-start" />
-                          ) : (
-                            <MailCheckIcon data-icon="inline-start" />
-                          )}
-                          {resendMutation.isPending
-                            ? "Sending..."
-                            : "Resend verification"}
-                        </Button>
-                        <Button asChild type="button" variant="ghost" size="sm">
-                          <Link
-                            href={`/verify-email?email=${encodeURIComponent(unverifiedEmail)}`}
-                          >
-                            Enter token
-                          </Link>
-                        </Button>
-                      </div>
-                    )}
-                  </AlertDescription>
-                </Alert>
-              )}
 
               <Tabs
                 value={authMode}
@@ -463,7 +416,6 @@ export default function LoginPage() {
                             onClick={() => {
                               setOtpEmailSentTo(null)
                               setOtpCode("")
-                              setFormError(null)
                             }}
                             disabled={isBusy}
                           >
@@ -535,31 +487,16 @@ export default function LoginPage() {
                       </FieldGroup>
                     </form>
                   ) : (
-                    <div className="flex flex-col gap-4">
-                      <Alert>
-                        <CheckCircle2Icon aria-hidden="true" />
-                        <AlertTitle>Check your inbox</AlertTitle>
-                        <AlertDescription>
-                          If an account exists for <strong>{magicLinkSentTo}</strong>, a
-                          single-use sign-in link has been sent (check backend logs in
-                          dev).
-                        </AlertDescription>
-                      </Alert>
-
-                      <div className="flex flex-wrap items-center justify-between gap-2">
-                        <Button
-                          type="button"
-                          variant="ghost"
-                          size="sm"
-                          onClick={() => setMagicLinkSentTo(null)}
-                        >
-                          <ArrowLeftIcon data-icon="inline-start" />
-                          Use a different email
-                        </Button>
-                        <Button asChild variant="outline" size="sm">
-                          <Link href="/magic-link">Paste token manually</Link>
-                        </Button>
-                      </div>
+                    <div className="flex flex-wrap items-center justify-between gap-2 pt-2">
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="sm"
+                        onClick={() => setMagicLinkSentTo(null)}
+                      >
+                        <ArrowLeftIcon data-icon="inline-start" />
+                        Use a different email
+                      </Button>
                     </div>
                   )}
                 </TabsContent>

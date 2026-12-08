@@ -6,7 +6,6 @@ import { useRouter } from "next/navigation"
 import { useForm } from "react-hook-form"
 import { zodResolver } from "@hookform/resolvers/zod"
 import { toast } from "sonner"
-import { AlertCircleIcon } from "lucide-react"
 import { AuthShell } from "@/components/auth/auth-shell"
 import { OAuthButtons } from "@/components/auth/oauth-buttons"
 import { PasswordInput } from "@/components/auth/password-input"
@@ -14,7 +13,6 @@ import { PublicOnlyRoute } from "@/components/auth/route-guards"
 import { useRegisterMutation } from "@/hooks/use-auth-queries"
 import { ApiClientError } from "@/lib/api"
 import { registerSchema, type RegisterFormValues } from "@/schemas/auth.schemas"
-import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
 import {
   Card,
@@ -37,7 +35,6 @@ import { Spinner } from "@/components/ui/spinner"
 export default function RegisterPage() {
   const router = useRouter()
   const registerMutation = useRegisterMutation()
-  const [formError, setFormError] = React.useState<string | null>(null)
 
   const form = useForm<RegisterFormValues>({
     resolver: zodResolver(registerSchema),
@@ -51,8 +48,14 @@ export default function RegisterPage() {
 
   const watchedPassword = form.watch("password")
 
+  React.useEffect(() => {
+    const prefilledEmail = new URLSearchParams(window.location.search).get("email")
+    if (prefilledEmail && !form.getValues("email")) {
+      form.setValue("email", prefilledEmail)
+    }
+  }, [form])
+
   async function onSubmit(values: RegisterFormValues) {
-    setFormError(null)
     try {
       const res = await registerMutation.mutateAsync({
         email: values.email,
@@ -78,13 +81,10 @@ export default function RegisterPage() {
           }
           toast.error("Check the highlighted fields.")
         } else {
-          setFormError(err.message)
           toast.error(err.message)
         }
       } else {
-        const message = "Unable to create account right now. Try again."
-        setFormError(message)
-        toast.error(message)
+        toast.error("Unable to create account right now. Try again.")
       }
     }
   }
@@ -106,14 +106,6 @@ export default function RegisterPage() {
 
           <CardContent className="flex flex-col gap-5">
             <OAuthButtons mode="signup" disabled={isSubmitting} />
-
-            {formError && (
-              <Alert variant="destructive">
-                <AlertCircleIcon aria-hidden="true" />
-                <AlertTitle>Registration failed</AlertTitle>
-                <AlertDescription>{formError}</AlertDescription>
-              </Alert>
-            )}
 
             <form onSubmit={form.handleSubmit(onSubmit)} noValidate>
               <FieldGroup>

@@ -247,11 +247,12 @@ describe("GoNaBase Auth API Integration", () => {
       .send({ email: validUser.email, password: validUser.password });
     const oldAccessToken = loginRes.body.data.accessToken as string;
 
-    // Non-existent email still returns 200
+    // Non-existent email returns 404 EMAIL_NOT_FOUND
     const unknownForgot = await request(app)
       .post("/api/v1/auth/forgot-password")
       .send({ email: "nonexistent@gonabase.com" });
-    expect(unknownForgot.status).toBe(200);
+    expect(unknownForgot.status).toBe(404);
+    expect(unknownForgot.body.code).toBe("EMAIL_NOT_FOUND");
     expect(emailService.passwordResetEmails).toHaveLength(0);
 
     // Real email sends password reset token

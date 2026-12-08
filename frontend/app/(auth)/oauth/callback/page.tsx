@@ -4,13 +4,12 @@ import * as React from "react"
 import Link from "next/link"
 import { useRouter, useSearchParams } from "next/navigation"
 import { toast } from "sonner"
-import { AlertCircleIcon, ArrowLeftIcon, CheckCircle2Icon } from "lucide-react"
+import { ArrowLeftIcon } from "lucide-react"
 import { AuthShell } from "@/components/auth/auth-shell"
 import { MfaChallengeCard } from "@/components/auth/mfa-challenge-card"
 import { useAuth } from "@/context/auth-context"
 import { useOAuthExchangeMutation } from "@/hooks/use-auth-queries"
 import { ApiClientError } from "@/lib/api"
-import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
 import {
   Card,
@@ -61,6 +60,7 @@ function OAuthCallbackContent() {
 
     if (errorParam || !code) {
       attemptedRef.current = true
+      toast.error(errorParam ?? "Missing OAuth authorization code.")
       return
     }
 
@@ -114,19 +114,13 @@ function OAuthCallbackContent() {
 
       <CardContent className="flex flex-col gap-4">
         {errorMsg ? (
-          <Alert variant="destructive">
-            <AlertCircleIcon aria-hidden="true" />
-            <AlertTitle>Authentication error</AlertTitle>
-            <AlertDescription>{errorMsg}</AlertDescription>
-          </Alert>
+          <p className="text-sm text-muted-foreground">
+            Please return to sign in and try again.
+          </p>
         ) : linkedDone ? (
-          <Alert>
-            <CheckCircle2Icon aria-hidden="true" />
-            <AlertTitle>Connected</AlertTitle>
-            <AlertDescription>
-              Redirecting back to your GoNaBase security workspace.
-            </AlertDescription>
-          </Alert>
+          <p className="text-sm text-muted-foreground">
+            Redirecting back to your GoNaBase security workspace.
+          </p>
         ) : (
           <div className="flex items-center justify-center gap-3 py-6 text-sm text-muted-foreground">
             <Spinner />

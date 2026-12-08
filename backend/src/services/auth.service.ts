@@ -27,6 +27,7 @@ import {
 import {
   ConflictError,
   ForbiddenError,
+  NotFoundError,
   TooManyRequestsError,
   UnauthorizedError,
   ValidationError,
@@ -440,23 +441,26 @@ export class AuthService {
       throw lockErr;
     }
 
-    if (!user || !user.password_hash) {
-      // Mitigate timing-based email enumeration even for OAuth-only accounts
+    if (!user) {
+      this.recordFailedLogin(normalizedEmail);
+      throw new NotFoundError("Email ID does not exist", "EMAIL_NOT_FOUND");
+    }
+
+    if (!user.password_hash) {
+      // Mitigate timing-based checks for OAuth-only accounts
       const dummyHash = await getDummyPasswordHash();
       await verifyPassword(dummyHash, input.password);
       const justLocked = this.recordFailedLogin(normalizedEmail);
 
-      if (user) {
-        await this.deps.loginHistoryService.recordEvent({
-          userId: user.id,
-          emailAttempted: normalizedEmail,
-          eventType: justLocked ? "account_locked" : "login_failed",
-          authMethod: "password",
-          status: justLocked ? "blocked" : "failed",
-          failureReason: "Password not configured; use OAuth or passwordless sign-in",
-          meta,
-        });
-      }
+      await this.deps.loginHistoryService.recordEvent({
+        userId: user.id,
+        emailAttempted: normalizedEmail,
+        eventType: justLocked ? "account_locked" : "login_failed",
+        authMethod: "password",
+        status: justLocked ? "blocked" : "failed",
+        failureReason: "Password not configured; use OAuth or passwordless sign-in",
+        meta,
+      });
 
       throw new UnauthorizedError("Invalid email or password", "INVALID_CREDENTIALS");
     }
@@ -658,7 +662,7 @@ export class AuthService {
     const user = await this.deps.userRepository.findByEmail(normalizedEmail);
 
     if (!user) {
-      return;
+      throw new NotFoundError("Email ID does not exist", "EMAIL_NOT_FOUND");
     }
 
     const { rawToken, tokenHash } = this.deps.tokenService.generateOpaqueToken();

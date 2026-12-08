@@ -4,12 +4,11 @@ import * as React from "react"
 import Link from "next/link"
 import { useRouter } from "next/navigation"
 import { toast } from "sonner"
-import { AlertCircleIcon, Code2Icon } from "lucide-react"
+import { Code2Icon } from "lucide-react"
 import { AuthShell } from "@/components/auth/auth-shell"
 import { PasswordInput } from "@/components/auth/password-input"
 import { PublicOnlyRoute } from "@/components/auth/route-guards"
 import { ApiClientError, developerApi } from "@/lib/api"
-import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
 import {
   Card,
@@ -30,11 +29,9 @@ export default function DeveloperRegisterPage() {
   const [email, setEmail] = React.useState("")
   const [password, setPassword] = React.useState("")
   const [submitting, setSubmitting] = React.useState(false)
-  const [formError, setFormError] = React.useState<string | null>(null)
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault()
-    setFormError(null)
     setSubmitting(true)
     try {
       await developerApi.registerDeveloper({
@@ -46,7 +43,7 @@ export default function DeveloperRegisterPage() {
       toast.success("Developer account created. Verify your email to sign in.")
       router.push(`/verify-email?email=${encodeURIComponent(email.trim())}`)
     } catch (err) {
-      setFormError(
+      toast.error(
         err instanceof ApiClientError
           ? err.message
           : "Could not register developer account.",
@@ -73,14 +70,6 @@ export default function DeveloperRegisterPage() {
 
           <form onSubmit={(e) => void handleSubmit(e)}>
             <CardContent className="space-y-4">
-              {formError && (
-                <Alert variant="destructive">
-                  <AlertCircleIcon className="size-4" aria-hidden="true" />
-                  <AlertTitle>Registration failed</AlertTitle>
-                  <AlertDescription>{formError}</AlertDescription>
-                </Alert>
-              )}
-
               <FieldGroup>
                 <Field>
                   <FieldLabel htmlFor="dev-name">Full name</FieldLabel>

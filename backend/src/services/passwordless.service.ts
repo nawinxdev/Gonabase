@@ -6,7 +6,7 @@ import { IEmailService } from "./email.service.js";
 import { AuthService, TransactionRunner } from "./auth.service.js";
 import { LoginHistoryService } from "./login-history.service.js";
 import { LoginFlowResult, RequestMeta } from "../types/auth.types.js";
-import { UnauthorizedError } from "../utils/errors.js";
+import { NotFoundError, UnauthorizedError } from "../utils/errors.js";
 import {
   constantTimeEqualsHex,
   generateNumericOtp,
@@ -30,8 +30,11 @@ export class PasswordlessService {
     const normalizedEmail = email.trim().toLowerCase();
     const user = await this.userRepository.findByEmail(normalizedEmail);
 
-    // Anti-enumeration: silently succeed if user does not exist or is suspended
-    if (!user || user.status === "suspended") {
+    if (!user) {
+      throw new NotFoundError("Email ID does not exist", "EMAIL_NOT_FOUND");
+    }
+
+    if (user.status === "suspended") {
       return;
     }
 
@@ -146,8 +149,11 @@ export class PasswordlessService {
     const normalizedEmail = email.trim().toLowerCase();
     const user = await this.userRepository.findByEmail(normalizedEmail);
 
-    // Anti-enumeration
-    if (!user || user.status === "suspended") {
+    if (!user) {
+      throw new NotFoundError("Email ID does not exist", "EMAIL_NOT_FOUND");
+    }
+
+    if (user.status === "suspended") {
       return;
     }
 

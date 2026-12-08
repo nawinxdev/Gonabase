@@ -229,11 +229,12 @@ describe("GoNaBase Advanced Auth API Integration", () => {
   it("supports Email OTP login with 5-attempt lockout and Magic Link POST login", async () => {
     await registerAndVerify();
 
-    // Anti-enumeration for unknown email
+    // Unknown email returns 404 EMAIL_NOT_FOUND
     const unknownOtp = await request(app)
       .post("/api/v1/auth/otp/request")
       .send({ email: "ghost@gonabase.com" });
-    expect(unknownOtp.status).toBe(200);
+    expect(unknownOtp.status).toBe(404);
+    expect(unknownOtp.body.code).toBe("EMAIL_NOT_FOUND");
     expect(emailService.otpEmails).toHaveLength(0);
 
     // Request OTP
