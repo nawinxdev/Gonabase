@@ -39,7 +39,10 @@ export function createApp(container: AppContainer = createContainer()): Express 
       }
 
       const normalizedOrigin = origin.trim().replace(/\/$/, "").toLowerCase();
-      if (req.path.startsWith("/api/v1/sdk/") && container.applicationRepository) {
+      if (
+        (req.path.startsWith("/api/v1/sdk/") || req.path.startsWith("/api/v1/auth/")) &&
+        container.applicationRepository
+      ) {
         if (req.method === "OPTIONS") {
           callback(null, {
             origin: true,

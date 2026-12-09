@@ -26,7 +26,7 @@ export function AppProviders({ children }: { children: React.ReactNode }) {
         <TooltipProvider>
           <AuthProvider>
             {children}
-            <Toaster richColors closeButton position="bottom-right" />
+            <Toaster richColors closeButton position="top-right" />
           </AuthProvider>
         </TooltipProvider>
       </QueryClientProvider>

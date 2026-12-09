@@ -226,13 +226,29 @@ export class SmtpEmailService extends BaseTemplateEmailService {
   }
 
   protected async dispatch(message: EmailMessage): Promise<void> {
-    await this.transporter.sendMail({
-      from: env.EMAIL_FROM,
-      to: message.to,
-      subject: message.subject,
-      text: message.text,
-      html: message.html,
-    });
+    try {
+      await this.transporter.sendMail({
+        from: env.EMAIL_FROM,
+        to: message.to,
+        subject: message.subject,
+        text: message.text,
+        html: message.html,
+      });
+    } catch (error) {
+      if (env.NODE_ENV === "development") {
+        logger.warn(
+          {
+            err: error,
+            to: message.to,
+            subject: message.subject,
+            text: message.text,
+          },
+          "[DEV EMAIL FALLBACK] SMTP delivery failed in development; logged email instead",
+        );
+        return;
+      }
+      throw error;
+    }
   }
 }
 

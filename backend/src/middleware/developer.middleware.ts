@@ -116,6 +116,28 @@ export function createAppKeyMiddleware(
         throw new UnauthorizedError("Application not found", "APP_NOT_FOUND");
       }
 
+      // Capture baseUrl before Express error routing can clear it, and register
+      // usage logging before domain/redirect validation so 4xx rejections are tracked.
+      const resolvedBaseUrl = req.baseUrl;
+      res.on("finish", () => {
+        const latencyMs = Math.max(0, Date.now() - startedAt);
+        const routePath =
+          typeof req.route?.path === "string" ? req.route.path : req.path;
+        void applicationRepository.touchApiKeyLastUsed(keyRecord.id).catch(() => {});
+        void applicationRepository
+          .recordUsage({
+            applicationId: app.id,
+            apiKeyId: keyRecord.id,
+            keyType: keyRecord.key_type,
+            method: req.method,
+            endpoint: `${resolvedBaseUrl}${routePath}`,
+            statusCode: res.statusCode,
+            latencyMs,
+            ipAddress: req.ip ?? null,
+          })
+          .catch(() => {});
+      });
+
       // Enforce allowed domains for publishable browser requests when Origin is present
       const origin = req.headers.origin;
       if (
@@ -160,23 +182,6 @@ export function createAppKeyMiddleware(
         application: app,
         apiKey: keyRecord,
       };
-
-      res.on("finish", () => {
-        const latencyMs = Math.max(0, Date.now() - startedAt);
-        void applicationRepository.touchApiKeyLastUsed(keyRecord.id).catch(() => {});
-        void applicationRepository
-          .recordUsage({
-            applicationId: app.id,
-            apiKeyId: keyRecord.id,
-            keyType: keyRecord.key_type,
-            method: req.method,
-            endpoint: `${req.baseUrl}${req.route?.path ?? req.path}`,
-            statusCode: res.statusCode,
-            latencyMs,
-            ipAddress: req.ip ?? null,
-          })
-          .catch(() => {});
-      });
 
       next();
     } catch (error) {
