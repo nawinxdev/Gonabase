@@ -9,6 +9,8 @@ npm-debug.log*
 .DS_Store
 Thumbs.db
 docs/
-docs_new_today/
 qa_reports_and_guides/
 videos/
+docs/
+docs_new/
+docs_new_today/
